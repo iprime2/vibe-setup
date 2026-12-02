@@ -52,8 +52,10 @@ Another Claude session cannot answer for you: agents treat relayed messages as d
 
 From Agent Skills it copies the skills, slash commands (with the `agent-skills:` prefix stripped, because they
 are installed as plain files, not as a plugin) and agents named in `sources.lock`: 15 skills, 7 commands and
-4 agents at the current pins. Each Ponytail and Agent Skills skill folder gets its upstream `LICENSE`; the Agent
-Skills one also covers its agents and commands, which are single files. The last six sources are fetched only
+4 agents at the current pins. It also copies the 6 shared reference files those skills link to
+(`AGENT_SKILLS_REFERENCES`) into `<scope>/.claude/references/`, with the upstream `LICENSE`. Each Ponytail and
+Agent Skills skill folder gets its upstream `LICENSE`; the Agent Skills one also covers its agents and commands,
+which are single files. The last six sources are fetched only
 when a `--pack` needs them, and only the skill folders listed in `sources.lock` are copied, each with its
 upstream `LICENSE`.
 
@@ -406,6 +408,10 @@ cloud-session results are manual.
   `CLAUDE.md` block, which a re-run keeps to one copy above graphify's section, next to the `--with-rules` block.
 - Ponytail's `LICENSE` matches its pin and every Ponytail and Agent Skills skill folder has its MIT `LICENSE`; a
   changed Ponytail `LICENSE` stops the install with nothing installed.
+- Shared reference files: the dry run plans them; the install puts every file in `AGENT_SKILLS_REFERENCES` and
+  the MIT `LICENSE` in `references/`, and every `../references/` link in the installed skills, commands and agents
+  resolves; a re-run keeps a file of the user's own in that folder; a name missing at the pin stops the install
+  with nothing installed; a file dropped from the list is reported by a `WARN` naming the skill that links to it.
 - `--with-rules` writes its block above graphify's `CLAUDE.md` section and replaces it in place on re-run.
 - Fail-open rewrite of graphify's hooks keeps other settings keys and valid JSON.
 - `--scope project`, and `project-init.sh` on a scratch repo (report says 0 input / 0 output tokens).
@@ -487,6 +493,16 @@ and prints a `WARN` line for each one. At the current pins there are none (check
 `AGENT_SKILLS_LIST`, or a pin moves to a commit that references more skills, add the named skill to
 `AGENT_SKILLS_LIST` in `sources.lock`; it has to exist upstream at the pinned commit.
 
+Several Agent Skills skills link to shared checklists at the root of that repository, as
+`../../references/NAME.md` (or `../../../references/NAME.md` from a skill's own `references/` folder). Those
+resolve to `<scope>/.claude/references/`, so `bootstrap.sh` copies the files listed in `AGENT_SKILLS_REFERENCES`
+there, file by file (other files in that folder are kept), and stops before installing anything if one is
+missing at the pin. After the install it resolves every such link in the installed skills, commands and agents
+from the file that holds it, and prints a `WARN` for each one that points at a file that is not there; at the
+current pins there are none. When the Agent Skills pin moves, add any newly linked file to
+`AGENT_SKILLS_REFERENCES`. The reference files are not tailorable: a profile may only change `skills/`,
+`commands/` and `agents/`, and they are not in the pristine snapshot.
+
 With packs, the same check covers this repo's skills and agents and every skill at the third-party pins fetched
 for the run, and it also reads the `SKILL.md` of each installed pack skill. Names are matched whole, hyphens
 included. Upstream skills that mention siblings this repo does not install produce informational `WARN` lines;
@@ -509,8 +525,8 @@ from the pinned commit; that diff has not been reviewed.
 ## Uninstall
 
 `graphify uninstall`, `uv tool uninstall graphifyy`, then delete the skill, command and agent files listed
-by `bootstrap.sh` from `~/.claude` (or `./.claude`, including `./.claude/.vibe-setup/`); pack items are listed in
-`packs.conf`. The rules block sits
+by `bootstrap.sh` from `~/.claude` (or `./.claude`, including `./.claude/.vibe-setup/`), and the files named in
+`AGENT_SKILLS_REFERENCES` plus `LICENSE` from its `references/` folder; pack items are listed in `packs.conf`. The rules block sits
 between `<!-- vibe-setup:begin -->` and `<!-- vibe-setup:end -->` in `CLAUDE.md`; the production bar uses
 `<!-- vibe-setup:begin:production -->` and a profile's block `<!-- vibe-setup:begin:profile:NAME -->`, each with
 the matching end marker. All sit above graphify's section:
