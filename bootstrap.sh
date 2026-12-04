@@ -250,6 +250,9 @@ if [ "$DRY" != 1 ]; then
   for s in $AGENT_SKILLS_LIST; do
     [ -d "$src/skills/$s" ] || die "upstream skill missing at the pinned commit: $s"
   done
+  for r in $AGENT_SKILLS_REFERENCES; do
+    [ -f "$src/references/$r.md" ] && [ ! -L "$src/references/$r.md" ] || die "upstream reference file missing at the pinned commit: references/$r.md"
+  done
   for a in $FP_AGENTS; do
     [ ! -e "$src/agents/$a.md" ] || die "pack agent '$a' clashes with an Agent Skills agent"
   done
@@ -315,6 +318,11 @@ for c in $AGENT_COMMANDS; do
   run rm -f "$CLAUDE_DIR/commands/$c.md.bak"
 done
 run cp "$src"/agents/*.md "$CLAUDE_DIR/agents/"
+# Shared reference files the skills link to (../../references/NAME.md resolves to $CLAUDE_DIR/references/).
+# Copied file by file, never by replacing the folder, so other files in it are kept.
+run mkdir -p "$CLAUDE_DIR/references"
+for r in $AGENT_SKILLS_REFERENCES; do run cp "$src/references/$r.md" "$CLAUDE_DIR/references/$r.md"; done
+run cp "$src/LICENSE" "$CLAUDE_DIR/references/LICENSE"
 
 # The production bar is installed by default: a skill with the checklist, and a short standing rule in CLAUDE.md
 # (agents read CLAUDE.md every session; a skill loads only when its description matches the task).
@@ -424,6 +432,13 @@ if [ "$DRY" != 1 ]; then
     hits="$(grep -lE -- "(^|[^A-Za-z0-9_-])$n([^A-Za-z0-9_-]|\$)" "${scan[@]}" 2>/dev/null | sed "s|^$CLAUDE_DIR/||" | tr '\n' ' ' || true)"
     if [ -n "$hits" ]; then echo "WARN: ${k%%:*} '$n' is mentioned by ${hits}but is not installed"; fi
   done
+  # Relative links to shared reference files (../../references/NAME.md and the like), resolved from the file
+  # that holds them: warn for each one that does not exist (dropped from AGENT_SKILLS_REFERENCES, or new at a pin).
+  while IFS= read -r hit; do
+    f="${hit%%:*}" link="${hit#*:}"
+    [ -f "$(dirname "$f")/$link" ] && continue
+    echo "WARN: ${f#"$CLAUDE_DIR"/} links to $link, which is not installed (add it to AGENT_SKILLS_REFERENCES)"
+  done < <(grep -roE '(\.\./)+references/[A-Za-z0-9._-]+\.md' "$CLAUDE_DIR/skills" "$CLAUDE_DIR/commands" "$CLAUDE_DIR/agents" 2>/dev/null | sort -u || true)
 fi
 
 if [ "$RULES" = 1 ]; then

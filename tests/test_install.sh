@@ -6,6 +6,7 @@ set -u
 
 NSKILLS=$(( $(lockvar "$REPO" AGENT_SKILLS_LIST | wc -w) + 2 ))   # the lock's skills, ponytail and production-readiness
 NCMDS=$(lockvar "$REPO" AGENT_COMMANDS | wc -w | tr -d ' ')
+REFS=$(lockvar "$REPO" AGENT_SKILLS_REFERENCES)
 PIN_PT=$(lockvar "$REPO" PONYTAIL_SKILL_SHA256)
 PIN_PTL=$(lockvar "$REPO" PONYTAIL_LICENSE_SHA256)
 count() { ls "$1" 2>/dev/null | wc -l | tr -d ' '; }
@@ -28,6 +29,7 @@ capture bash "$REPO/bootstrap.sh" --dry-run
 expect_rc "dry run exits 0" 0
 expect_out "graphify's dependencies are date-pinned" "uv tool install graphifyy==[0-9.]* --exclude-newer 20"
 expect_out "the production bar is planned by default" "append_block.py $HOME/.claude/CLAUDE.md $REPO/rules/production.md production"
+expect_out "the shared reference files are planned" "cp .*/references/security-checklist.md $HOME/.claude/references/security-checklist.md"
 check "dry run created no ~/.claude" test ! -e "$HOME/.claude"
 
 echo "== user-scope install"
@@ -44,6 +46,14 @@ if [ "$(sha256_of "$C/skills/ponytail/SKILL.md")" = "$PIN_PT" ]; then ok "ponyta
 if [ "$(sha256_of "$C/skills/ponytail/LICENSE" 2>/dev/null)" = "$PIN_PTL" ]; then ok "ponytail LICENSE matches the pinned sha256"; else bad "ponytail LICENSE missing or differs from the pin"; fi
 lic=""; for s in ponytail $(lockvar "$REPO" AGENT_SKILLS_LIST); do grep -q "MIT License" "$C/skills/$s/LICENSE" 2>/dev/null || lic="$lic $s"; done
 if [ -z "$lic" ]; then ok "every Ponytail and Agent Skills skill folder has its upstream MIT LICENSE"; else bad "no LICENSE in:$lic"; fi
+miss=""; for r in $REFS; do [ -f "$C/references/$r.md" ] || miss="$miss $r"; done
+if [ -n "$REFS" ] && [ -z "$miss" ]; then ok "every reference file in AGENT_SKILLS_REFERENCES is installed in references/"; else bad "reference files missing:$miss"; fi
+check "references/ has the upstream MIT LICENSE" grep -q "MIT License" "$C/references/LICENSE"
+links=0 broken=""
+while IFS= read -r hit; do
+  links=$((links + 1)); f="${hit%%:*}"; [ -f "$(dirname "$f")/${hit#*:}" ] || broken="$broken $hit"
+done < <(grep -roE '(\.\./)+references/[A-Za-z0-9._-]+\.md' "$C/skills" "$C/commands" "$C/agents")
+if [ "$links" -gt 0 ] && [ -z "$broken" ]; then ok "all $links links to shared reference files resolve"; else bad "links: $links, broken:$broken"; fi
 check "no 'agent-skills:' prefix is left in the commands" bash -c "! grep -rq 'agent-skills:' '$C/commands'"
 check "the production-readiness skill is installed by default" test -f "$C/skills/production-readiness/SKILL.md"
 check "and the production bar rule is in CLAUDE.md" grep -q "Everything built here is meant to reach production" "$C/CLAUDE.md"
@@ -52,8 +62,10 @@ if printf '%s\n' "$OUT" | grep -q '^WARN'; then
 else ok "no dangling-reference warnings"; fi
 
 echo "== re-running is idempotent"
+echo "my own notes" > "$C/references/my-notes.md"
 capture bash "$REPO/bootstrap.sh" --with-rules
 expect_rc "second run exits 0" 0
+check "a file of the user's own in references/ is kept" grep -qx "my own notes" "$C/references/my-notes.md"
 if [ "$(grep -c 'vibe-setup:begin -->' "$C/CLAUDE.md")" -eq 1 ]; then ok "rules block appears once"; else bad "rules block count"; fi
 if [ "$(grep -c 'vibe-setup:begin:production -->' "$C/CLAUDE.md")" -eq 1 ]; then ok "production bar block appears once"; else bad "production bar block count"; fi
 e="$(grep -n 'vibe-setup:end' "$C/CLAUDE.md" | cut -d: -f1)"; g="$(grep -n '^# graphify$' "$C/CLAUDE.md" | cut -d: -f1)"
@@ -89,6 +101,23 @@ H3="$W/home3"; mkdir -p "$H3"
 capture env HOME="$H3" bash "$W/badsha/bootstrap.sh"
 if [ "$RC" -ne 0 ]; then ok "exits non-zero (rc=$RC)"; else bad "an unreachable pinned commit did not fail"; fi
 check "agent skills were not installed" test ! -e "$H3/.claude/skills/interview-me"
+
+echo "== a reference file missing at the pin is refused"
+copy_repo "$W/badref"
+sed -i.bak 's/^AGENT_SKILLS_REFERENCES="/AGENT_SKILLS_REFERENCES="no-such-reference /' "$W/badref/sources.lock"
+H5="$W/home5"; mkdir -p "$H5"
+capture env HOME="$H5" bash "$W/badref/bootstrap.sh"
+expect_rc "exits 1" 1
+expect_out "prints STOP with the reason" "STOP: upstream reference file missing at the pinned commit: references/no-such-reference.md"
+check "nothing was installed" test ! -e "$H5/.claude"
+
+echo "== a reference file dropped from the lock is reported"
+copy_repo "$W/dropref"
+sed -i.bak 's/ testing-patterns"/"/' "$W/dropref/sources.lock"
+mkdir -p "$W/dropref-proj"; cd "$W/dropref-proj" || exit 2
+capture bash "$W/dropref/bootstrap.sh" --scope project
+expect_rc "the install still exits 0" 0
+expect_out "a WARN names the file with the dangling link" "WARN: skills/test-driven-development/SKILL.md links to ../../references/testing-patterns.md, which is not installed"
 
 echo "== fail-open hook rewrite"
 cat > "$W/settings.json" <<'EOF'
