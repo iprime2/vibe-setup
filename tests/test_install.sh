@@ -4,7 +4,7 @@
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-NSKILLS=$(( $(lockvar "$REPO" AGENT_SKILLS_LIST | wc -w) + 2 ))   # the lock's skills, ponytail and production-readiness
+NSKILLS=$(( $(lockvar "$REPO" AGENT_SKILLS_LIST | wc -w) + 3 ))   # the lock's skills, ponytail, production-readiness and frontend-design
 NCMDS=$(lockvar "$REPO" AGENT_COMMANDS | wc -w | tr -d ' ')
 REFS=$(lockvar "$REPO" AGENT_SKILLS_REFERENCES)
 PIN_PT=$(lockvar "$REPO" PONYTAIL_SKILL_SHA256)
@@ -28,6 +28,7 @@ echo "== dry run changes nothing"
 capture bash "$REPO/bootstrap.sh" --dry-run
 expect_rc "dry run exits 0" 0
 expect_out "graphify's dependencies are date-pinned" "uv tool install graphifyy==[0-9.]* --exclude-newer 20"
+expect_out "Anthropic's skills are fetched by default, contents only for the listed folders" "fetch -q --depth 1 --filter=blob:none origin $(lockvar "$REPO" ANTHROPIC_SKILLS_SHA)"
 expect_out "the production bar is planned by default" "append_block.py $HOME/.claude/CLAUDE.md $REPO/rules/production.md production"
 expect_out "the shared reference files are planned" "cp .*/references/security-checklist.md $HOME/.claude/references/security-checklist.md"
 check "dry run created no ~/.claude" test ! -e "$HOME/.claude"
@@ -56,6 +57,9 @@ done < <(grep -roE '(\.\./)+references/[A-Za-z0-9._-]+\.md' "$C/skills" "$C/comm
 if [ "$links" -gt 0 ] && [ -z "$broken" ]; then ok "all $links links to shared reference files resolve"; else bad "links: $links, broken:$broken"; fi
 check "no 'agent-skills:' prefix is left in the commands" bash -c "! grep -rq 'agent-skills:' '$C/commands'"
 check "the production-readiness skill is installed by default" test -f "$C/skills/production-readiness/SKILL.md"
+check "frontend-design is installed by default" test -f "$C/skills/frontend-design/SKILL.md"
+check "and carries Anthropic's Apache-2.0 licence as LICENSE" grep -q "Apache License" "$C/skills/frontend-design/LICENSE"
+check "its upstream LICENSE.txt is kept too" test -f "$C/skills/frontend-design/LICENSE.txt"
 check "and the production bar rule is in CLAUDE.md" grep -q "Everything built here is meant to reach production" "$C/CLAUDE.md"
 if printf '%s\n' "$OUT" | grep -q '^WARN'; then
   bad "dangling-reference warnings were printed"; printf '%s\n' "$OUT" | grep '^WARN' | sed 's/^/    /'
@@ -101,6 +105,15 @@ H3="$W/home3"; mkdir -p "$H3"
 capture env HOME="$H3" bash "$W/badsha/bootstrap.sh"
 if [ "$RC" -ne 0 ]; then ok "exits non-zero (rc=$RC)"; else bad "an unreachable pinned commit did not fail"; fi
 check "agent skills were not installed" test ! -e "$H3/.claude/skills/interview-me"
+
+echo "== an unreachable anthropics/skills commit is refused"
+copy_repo "$W/badant"
+sed -i.bak 's/^ANTHROPIC_SKILLS_SHA=.*/ANTHROPIC_SKILLS_SHA="0123456789abcdef0123456789abcdef01234567"/' "$W/badant/sources.lock"
+HA="$W/home-ant"; mkdir -p "$HA"
+capture env HOME="$HA" bash "$W/badant/bootstrap.sh"
+expect_rc "exits 1" 1
+expect_out "prints STOP with the reason" "STOP: could not fetch anthropics/skills"
+check "nothing was installed in that HOME" test ! -e "$HA/.claude/skills"
 
 echo "== a reference file missing at the pin is refused"
 copy_repo "$W/badref"
