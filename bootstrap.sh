@@ -82,15 +82,16 @@ fetch_sparse() {
 }
 
 # check_pinned_skills LABEL SRC PATHS NAMES: each selected skill exists at the pin, has no symlinks,
-# and needs no plugin-only feature; the repo has a LICENSE to copy next to it.
+# and needs no plugin-only feature; the repo has a LICENSE to copy next to it, or, where it has none at its
+# root (anthropics/skills), each skill folder carries its own LICENSE.txt.
 check_pinned_skills() {
   local n p d
   if [ "$DRY" = 1 ]; then return 0; fi
-  [ -f "$2/LICENSE" ] || die "$1 has no LICENSE at the pinned commit. Not installing."
   for n in $4; do
     p="$(path_of "$3" "$n")"
     d="$2/$p"
     [ -f "$d/SKILL.md" ] || die "$1 skill missing at the pinned commit: $p"
+    [ -f "$2/LICENSE" ] || [ -f "$d/LICENSE.txt" ] || die "$1 has no LICENSE at the pinned commit (neither at its root nor in $p). Not installing."
     [ -z "$(find "$d" -type l)" ] || die "$1 skill $n contains symlinks. Not installing."
     if grep -rqE 'CLAUDE_PLUGIN_ROOT|mcp__' "$d" || [ -n "$(find "$d" -name .mcp.json -o -name hooks.json)" ]; then
       die "$1 skill $n needs plugin-only features (CLAUDE_PLUGIN_ROOT, MCP or hooks). Not installing."
@@ -98,14 +99,19 @@ check_pinned_skills() {
   done
 }
 
-# install_pinned_skills SRC PATHS NAMES: copy each skill folder, then the upstream LICENSE into it.
+# install_pinned_skills SRC PATHS NAMES: copy each skill folder, then the upstream LICENSE into it (the root
+# LICENSE, or the folder's own LICENSE.txt where the repository has none at its root).
 install_pinned_skills() {
   local n p
   for n in $3; do
     p="$(path_of "$2" "$n")"
     run rm -rf "${CLAUDE_DIR:?}/skills/$n"
     run cp -R "$1/$p" "$CLAUDE_DIR/skills/$n"
-    run cp "$1/LICENSE" "$CLAUDE_DIR/skills/$n/LICENSE"
+    if [ -f "$1/LICENSE" ] || [ ! -f "$1/$p/LICENSE.txt" ]; then
+      run cp "$1/LICENSE" "$CLAUDE_DIR/skills/$n/LICENSE"
+    else
+      run cp "$1/$p/LICENSE.txt" "$CLAUDE_DIR/skills/$n/LICENSE"
+    fi
   done
 }
 
@@ -229,7 +235,7 @@ done
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-src="$tmp/agent-skills" tobsrc="$tmp/trailofbits" wshsrc="$tmp/wshobson" eccsrc="$tmp/ecc" cfsrc="$tmp/cloudflare" hmsrc="$tmp/hermes" mpsrc="$tmp/mattpocock"
+src="$tmp/agent-skills" tobsrc="$tmp/trailofbits" wshsrc="$tmp/wshobson" eccsrc="$tmp/ecc" cfsrc="$tmp/cloudflare" hmsrc="$tmp/hermes" mpsrc="$tmp/mattpocock" antsrc="$tmp/anthropic"
 
 echo "== fetch and check the pinned sources (nothing is installed until all pass)"
 echo "-- ponytail @ ${PONYTAIL_SHA:0:8}"
@@ -257,6 +263,11 @@ if [ "$DRY" != 1 ]; then
     [ ! -e "$src/agents/$a.md" ] || die "pack agent '$a' clashes with an Agent Skills agent"
   done
 fi
+# Anthropic's skills are part of the default install (frontend-design); only the listed folders are fetched.
+ANT_SEL=""; for p in $ANTHROPIC_SKILL_PATHS; do ANT_SEL="${ANT_SEL:+$ANT_SEL }${p##*/}"; done
+echo "-- anthropics/skills @ ${ANTHROPIC_SKILLS_SHA:0:8} (listed folders only)"
+fetch_sparse "$ANTHROPIC_SKILLS_REPO" "$ANTHROPIC_SKILLS_SHA" "$antsrc" "$ANTHROPIC_SKILL_PATHS"
+check_pinned_skills "$ANTHROPIC_SKILLS_REPO" "$antsrc" "$ANTHROPIC_SKILL_PATHS" "$ANT_SEL"
 if [ -n "$TOB_SEL" ]; then
   echo "-- trailofbits/skills @ ${TOB_SHA:0:8}"
   fetch_commit "$TOB_REPO" "$TOB_SHA" "$tobsrc"
@@ -324,6 +335,9 @@ run mkdir -p "$CLAUDE_DIR/references"
 for r in $AGENT_SKILLS_REFERENCES; do run cp "$src/references/$r.md" "$CLAUDE_DIR/references/$r.md"; done
 run cp "$src/LICENSE" "$CLAUDE_DIR/references/LICENSE"
 
+echo "== anthropics/skills @ ${ANTHROPIC_SKILLS_SHA:0:8}"
+install_pinned_skills "$antsrc" "$ANTHROPIC_SKILL_PATHS" "$ANT_SEL"
+
 # The production bar is installed by default: a skill with the checklist, and a short standing rule in CLAUDE.md
 # (agents read CLAUDE.md every session; a skill loads only when its description matches the task).
 echo "== production bar"
@@ -361,7 +375,7 @@ if [ "$SCOPE" = project ]; then
   done
   run rm -rf "${snap:?}"
   run mkdir -p "$snap/skills" "$snap/commands" "$snap/agents"
-  for s in ponytail production-readiness $AGENT_SKILLS_LIST $FP_SKILLS $TOB_SEL $WSH_SEL $ECC_SEL $CF_SEL $HM_SEL $MP_SEL; do run cp -R "$CLAUDE_DIR/skills/$s" "$snap/skills/$s"; done
+  for s in ponytail production-readiness $ANT_SEL $AGENT_SKILLS_LIST $FP_SKILLS $TOB_SEL $WSH_SEL $ECC_SEL $CF_SEL $HM_SEL $MP_SEL; do run cp -R "$CLAUDE_DIR/skills/$s" "$snap/skills/$s"; done
   for c in $AGENT_COMMANDS $FP_COMMANDS; do run cp "$CLAUDE_DIR/commands/$c.md" "$snap/commands/$c.md"; done
   for a in "$src"/agents/*.md; do run cp "$CLAUDE_DIR/agents/$(basename "$a")" "$snap/agents/"; done
   for a in $FP_AGENTS; do run cp "$CLAUDE_DIR/agents/$a.md" "$snap/agents/"; done
@@ -376,6 +390,7 @@ fi
 if [ -n "$PROFILE" ]; then
   echo "== profile $PROFILE"
   if [ "${PROFILE_AGENT_SKILLS_SHA:-}" != "$AGENT_SKILLS_SHA" ] || [ "${PROFILE_PONYTAIL_SHA:-}" != "$PONYTAIL_SHA" ] \
+     || [ "${PROFILE_ANTHROPIC_SKILLS_SHA:-$ANTHROPIC_SKILLS_SHA}" != "$ANTHROPIC_SKILLS_SHA" ] \
      || { [ -n "$TOB_SEL" ] && [ "${PROFILE_TOB_SHA:-$TOB_SHA}" != "$TOB_SHA" ]; } \
      || { [ -n "$WSH_SEL" ] && [ "${PROFILE_WSHOBSON_SHA:-$WSHOBSON_SHA}" != "$WSHOBSON_SHA" ]; } \
      || { [ -n "$ECC_SEL" ] && [ "${PROFILE_ECC_SHA:-$ECC_SHA}" != "$ECC_SHA" ]; } \

@@ -49,15 +49,27 @@ Another Claude session cannot answer for you: agents treat relayed messages as d
 | Cloudflare security-audit (packs only) | github.com/cloudflare/security-audit-skill, MIT | commit + listed skill folder |
 | Hermes Agent skills (packs only) | github.com/NousResearch/hermes-agent, MIT | commit + listed skill folders (only those folders and the `LICENSE` are fetched) |
 | Matt Pocock's skills (packs only) | github.com/mattpocock/skills, MIT | commit + listed skill folders |
+| Anthropic's skills (default install) | github.com/anthropics/skills, Apache-2.0 | commit + listed skill folder (only that folder is fetched) |
 
 From Agent Skills it copies the skills, slash commands (with the `agent-skills:` prefix stripped, because they
 are installed as plain files, not as a plugin) and agents named in `sources.lock`: 15 skills, 7 commands and
 4 agents at the current pins. It also copies the 6 shared reference files those skills link to
 (`AGENT_SKILLS_REFERENCES`) into `<scope>/.claude/references/`, with the upstream `LICENSE`. Each Ponytail and
 Agent Skills skill folder gets its upstream `LICENSE`; the Agent Skills one also covers its agents and commands,
-which are single files. The last six sources are fetched only
-when a `--pack` needs them, and only the skill folders listed in `sources.lock` are copied, each with its
-upstream `LICENSE`.
+which are single files. Packs' sources (Trail of Bits, wshobson, ECC, Cloudflare, Hermes Agent and Matt Pocock)
+are fetched only when a `--pack` needs them, and only the skill folders listed in `sources.lock` are copied, each
+with its upstream `LICENSE`.
+
+**Frontend design (installed by default).** Every install also gets Anthropic's `frontend-design` skill, pinned
+from anthropics/skills. It gives visual design direction when an agent builds or reshapes a UI: ground the design
+in the product's subject and audience; choose typefaces and a type scale deliberately; spend boldness in one place
+and use motion sparingly; avoid the looks that mark a page as generated (cream and terracotta, near-black with one
+acid accent, newspaper hairlines, identical rounded cards, all-caps eyebrow labels, a `→` on every button); plan a
+small token system (4–6 colours, type, a wireframe), review it against the brief, build, then critique from
+screenshots; and keep a quality floor (responsive, visible focus, reduced motion, accessible colour) and plain UI
+copy. It complements Agent Skills' `frontend-ui-engineering`, which covers components, state and accessibility,
+and loads only for UI work. The repository keeps an Apache-2.0 `LICENSE.txt` in each skill folder instead of a
+root licence: bootstrap copies the folder as it is and adds that text as `LICENSE`.
 
 **Production bar (installed by default).** Everything agents build with this toolkit is meant to reach
 production, so every install, user or project scope, gets two pieces written here:
@@ -200,8 +212,8 @@ its own when you ask to be grilled. Notes on the Hermes skills:
 - `adversarial-ux-test` creates tickets and uses browser tools: the project's `AGENTS.md` (or the `pm` pack) decides
   which tracker writes are allowed. Its example personas lean on age and blunt language; a profile can tailor them.
 
-**Licences.** Trail of Bits skills are CC-BY-SA-4.0; Ponytail, Agent Skills, wshobson, ECC, Cloudflare, Hermes Agent and Matt
-Pocock's skills are MIT. Every
+**Licences.** Trail of Bits skills are CC-BY-SA-4.0; Anthropic's `frontend-design` is Apache-2.0; Ponytail, Agent
+Skills, wshobson, ECC, Cloudflare, Hermes Agent and Matt Pocock's skills are MIT. Every
 installed third-party skill folder holds its upstream `LICENSE`. A tailored override of a third-party file is a
 derivative work: it must keep the attribution and, for Trail of Bits, stay under CC-BY-SA-4.0. So
 `profile_save.sh` copies the `LICENSE` into each tailored third-party skill folder, writes
@@ -237,6 +249,7 @@ then warns and marks the licence text missing in `NOTICE.md`. Replay the profile
 | The other ECC skills (about 290) | Outside the packs, or need the ECC plugin, CLI or an MCP server (13 do) |
 | Hermes Agent (Nous Research), evaluated 2026-11-23 at commit 31a161a6 | The agent itself: it replaces Claude Code, is installed by `curl \| bash` from the latest release, by default adopts Claude Code's login and writes refreshed tokens back, its subscription route presents itself as Claude Code, and memory and skill writes need no approval. Its learning-loop ideas are rebuilt in the `memory` pack; three of its skills are in the `product` pack |
 | Hermes `grill-me`, `decision-questionnaire` | Ports of MIT skills from mattpocock/skills that do not carry that project's copyright notice; the originals (`grill-me` with `grilling`, and `to-questionnaire`) are pinned instead |
+| Anthropic `web-artifacts-builder`; the Claude Code `frontend-design` plugin copy | The first builds single-file artifacts for claude.ai, and its scripts install npm packages at run time; the plugin copy lives in a repository whose licence is all rights reserved, so the Apache-2.0 skill from anthropics/skills is used instead |
 | Hermes `ast-grep`, `codex` | `ast-grep`'s installer downloads binaries without a checksum and it needs the `sg` tool; `codex` drives the Codex CLI through Hermes-only tools and recommends running it without a sandbox in some setups |
 
 Agent Skills itself has `observability-and-instrumentation` at the current pin; adding it to `AGENT_SKILLS_LIST`
@@ -398,12 +411,15 @@ is public, and anything committed stays readable in its git history.
 
 ## Tested (2026-10-26, Linux container, throwaway HOME)
 
-Every check in the bullets before "Fresh cloud sessions" is scripted in `tests/` (`bash tests/run.sh`, 379 checks
-on 2026-12-02; CI runs it on every pull request). They never touch the real `~/.claude` or uv tools. The
+Every check in the bullets before "Fresh cloud sessions" is scripted in `tests/` (`bash tests/run.sh`, 386 checks
+on 2026-12-05; CI runs it on every pull request). They never touch the real `~/.claude` or uv tools. The
 cloud-session results are manual.
 
 - Dry run (graphify's dependencies date-pinned with `--exclude-newer`); full install; re-run (no duplicates);
   stop on a tampered Ponytail hash (exit 1, nothing installed).
+- `frontend-design`: the dry run plans the blobless, sparse fetch of anthropics/skills by default; the install
+  has the skill with its Apache-2.0 licence as `LICENSE` (and the upstream `LICENSE.txt`); an unfetchable pin
+  stops with nothing installed.
 - The production bar: the dry run plans it by default; the install has the `production-readiness` skill and its
   `CLAUDE.md` block, which a re-run keeps to one copy above graphify's section, next to the `--with-rules` block.
 - Ponytail's `LICENSE` matches its pin and every Ponytail and Agent Skills skill folder has its MIT `LICENSE`; a

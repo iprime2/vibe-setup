@@ -96,3 +96,14 @@ HERMES_SKILL_PATHS="optional-skills/communication/one-three-one-rule skills/soft
 MATTPOCOCK_REPO="mattpocock/skills"
 MATTPOCOCK_SHA="abeeaf95660ba9e8b7c753eb38f441ca707a8823"
 MATTPOCOCK_SKILL_PATHS="skills/productivity/grill-me skills/productivity/grilling skills/productivity/to-questionnaire"
+
+# Anthropic's skills: github.com/anthropics/skills (Apache-2.0, a LICENSE.txt in each skill folder; the repository
+# has no root LICENSE). Commit of 2026-12-04. Installed by default, not by a pack. Only the listed folders are
+# fetched (sparse). frontend-design is one SKILL.md (no scripts), read in full on 2026-12-05: visual design
+# direction for new or reshaped UI (subject-grounded design, typography, restraint, AI-default tells to avoid, a
+# plan-review-build-critique process, a quality floor and UI copy). Not used: web-artifacts-builder (claude.ai
+# single-file artifacts; its scripts install npm packages at run time) and the Claude Code plugin copy (that
+# repository is all rights reserved).
+ANTHROPIC_SKILLS_REPO="anthropics/skills"
+ANTHROPIC_SKILLS_SHA="c82f95bc9d46711013adb11f692bcd915f559ce0"
+ANTHROPIC_SKILL_PATHS="skills/frontend-design"
