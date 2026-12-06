@@ -78,7 +78,9 @@ production, so every install, user or project scope, gets two pieces written her
   real need; stateless services that scale out; timeouts, bounded retries and idempotency on remote calls;
   graceful degradation and health checks; config from the environment and secrets out of code; logs, metrics,
   traces and an alert per target; reversible migrations and tested backups; tests of failure paths and a load
-  test at the stated capacity; a proportion table by stage; and a "Production bar" note at the end of each build
+  test at the stated capacity; for features that call a model, a token budget, context management for long-running
+  agents (via the built-in `claude-api` skill), a memory folder treated as untrusted input (paths validated, scoped
+  per user, capped, expired) and evals; a proportion table by stage; and a "Production bar" note at the end of each build
   or review;
 - a short standing rule in `CLAUDE.md` (`rules/production.md`, between `<!-- vibe-setup:begin:production -->`
   and its end marker), because agents read `CLAUDE.md` every session while a skill loads only when it matches the
