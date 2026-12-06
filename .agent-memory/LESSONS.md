@@ -114,3 +114,35 @@ verify before relying on one, and the user's instructions always win.
 - Seen: 1, last 2026-11-25
 - Evidence:
   - 2026-11-25: the session-start "changes nothing" check failed because the test rewrote the version file after its snapshot; fixed by snapshotting around one run (PR #33)
+
+### fetch-social-media-from-a-home-connection
+- When: a task needs to download a video or page from YouTube, Instagram, TikTok or a similar platform
+- Do: run the download on a machine with a home internet connection (the user's laptop, or a home box reached over Tailscale or Remote Control) and bring back the transcript and frames; in a cloud session, work from a file the user uploads
+- Not: logging in with the user's cookies, rotating cloud IPs or paid proxies to get past the block
+- Why: the platforms block cloud server addresses: YouTube asks them to "confirm you're not a bot" and Instagram answers 429
+- Scope: generic
+- Status: candidate
+- Seen: 1, last 2026-12-06
+- Evidence:
+  - 2026-12-06: yt-dlp in a cloud session got YouTube's bot check and Instagram's 429; the reel's transcript and frames came from the user's laptop as a zip
+
+### download-hugging-face-models-without-xet
+- When: a Hugging Face model download fails in a session whose network allows only listed hosts
+- Do: set `HF_HUB_DISABLE_XET=1`, so the download goes through `huggingface.co` and its plain file server (here `us.aws.cdn.hf.co`), and allow those two hosts
+- Not: adding the Xet hosts (`cas-server.xethub.hf.co` and others) one by one
+- Why: Hugging Face's Xet client fetches from several extra hosts; the plain download needs two
+- Scope: generic
+- Status: candidate
+- Seen: 1, last 2026-12-06
+- Evidence:
+  - 2026-12-06: faster-whisper's small.en download failed on cas-server.xethub.hf.co, then completed (464 MB) with HF_HUB_DISABLE_XET=1
+
+### merge-only-on-an-explicit-merge-request
+- When: pull requests are green and the user asks to finish or complete the remaining work
+- Do: list the green pull requests and ask for "merge #N"; merge only on a message that says to merge them
+- Why: a general "complete the work" is not the user's word to merge, and the permission check refuses the merge on it
+- Scope: generic
+- Status: candidate
+- Seen: 1, last 2026-12-06
+- Evidence:
+  - 2026-12-06: "proceed and complete that task" did not cover merging #37 and #38; "merge #37 and #38" did
