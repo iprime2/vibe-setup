@@ -60,6 +60,16 @@ which are single files. Packs' sources (Trail of Bits, wshobson, ECC, Cloudflare
 are fetched only when a `--pack` needs them, and only the skill folders listed in `sources.lock` are copied, each
 with its upstream `LICENSE`.
 
+**Finding new skills (installed by default).** `skill-scout` searches the public [skills.sh](https://skills.sh/)
+directory for skills that fit a task, read-only, and turns a good one into a proposal to pin it here. Its
+`scout.py` sends the one search request Vercel's `npx skills find` makes (`GET https://skills.sh/api/search`), with
+no npm package and no telemetry, and lists each match with installs, source and link. It marks official owners,
+sources `sources.lock` already pins (`--lock`), skills of the same name already installed, and anything under 1,000
+or 100 installs. Directory text is treated as untrusted: escape and control characters are stripped. The skill then
+has the agent read the shortlisted SKILL.md and scripts, check the licence and risks, and recommend one; on your yes
+it becomes a normal change here (source and commit in `sources.lock`, tests, a pull request). It never installs
+anything. The search needs `skills.sh` in the session's allowed hosts.
+
 **Frontend design (installed by default).** Every install also gets Anthropic's `frontend-design` skill, pinned
 from anthropics/skills. It gives visual design direction when an agent builds or reshapes a UI: ground the design
 in the product's subject and audience; choose typefaces and a type scale deliberately; spend boldness in one place
@@ -251,6 +261,7 @@ then warns and marks the licence text missing in `NOTICE.md`. Replay the profile
 | The other ECC skills (about 290) | Outside the packs, or need the ECC plugin, CLI or an MCP server (13 do) |
 | Hermes Agent (Nous Research), evaluated 2026-11-23 at commit 31a161a6 | The agent itself: it replaces Claude Code, is installed by `curl \| bash` from the latest release, by default adopts Claude Code's login and writes refreshed tokens back, its subscription route presents itself as Claude Code, and memory and skill writes need no approval. Its learning-loop ideas are rebuilt in the `memory` pack; three of its skills are in the `product` pack |
 | Hermes `grill-me`, `decision-questionnaire` | Ports of MIT skills from mattpocock/skills that do not carry that project's copyright notice; the originals (`grill-me` with `grilling`, and `to-questionnaire`) are pinned instead |
+| Vercel `find-skills` and the `skills` command-line tool (vercel-labs/skills, evaluated 2026-12-06) | `find-skills` installs what it finds with `npx skills add <skill> -g -y`: unpinned, unread, confirmation skipped. The tool also sends usage telemetry unless it is turned off. `skill-scout` keeps the search and leaves installing to a pinned, reviewed pull request |
 | Anthropic `web-artifacts-builder`; the Claude Code `frontend-design` plugin copy | The first builds single-file artifacts for claude.ai, and its scripts install npm packages at run time; the plugin copy lives in a repository whose licence is all rights reserved, so the Apache-2.0 skill from anthropics/skills is used instead |
 | Hermes `ast-grep`, `codex` | `ast-grep`'s installer downloads binaries without a checksum and it needs the `sg` tool; `codex` drives the Codex CLI through Hermes-only tools and recommends running it without a sandbox in some setups |
 
@@ -413,12 +424,16 @@ is public, and anything committed stays readable in its git history.
 
 ## Tested (2026-10-26, Linux container, throwaway HOME)
 
-Every check in the bullets before "Fresh cloud sessions" is scripted in `tests/` (`bash tests/run.sh`, 386 checks
-on 2026-12-05; CI runs it on every pull request). They never touch the real `~/.claude` or uv tools. The
+Every check in the bullets before "Fresh cloud sessions" is scripted in `tests/` (`bash tests/run.sh`, 410 checks
+on 2026-12-06; CI runs it on every pull request). They never touch the real `~/.claude` or uv tools. The
 cloud-session results are manual.
 
 - Dry run (graphify's dependencies date-pinned with `--exclude-newer`); full install; re-run (no duplicates);
   stop on a tampered Ponytail hash (exit 1, nothing installed).
+- `skill-scout` (offline, `tests/test_scout.sh`): ranks a saved directory response by installs; marks official owners,
+  pinned sources, same-name installed skills and low installs; strips escape sequences; honours `--limit` and
+  `--owner`; refuses a bad owner, a response without a skills list and an unreachable directory (exit 2); and starts no
+  process and writes no file. The default install has it.
 - `frontend-design`: the dry run plans the blobless, sparse fetch of anthropics/skills by default; the install
   has the skill with its Apache-2.0 licence as `LICENSE` (and the upstream `LICENSE.txt`); an unfetchable pin
   stops with nothing installed.
