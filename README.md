@@ -1,5 +1,9 @@
 # vibe-setup
 
+> A pinned, repeatable toolkit installer for Claude Code: audited skills, agents and commands from pinned sources,
+> optional packs (roles, security, memory, PM, product and more), a default production-readiness bar, approved-only
+> agent memory, per-product profiles, and CI-tested installs.
+
 A pinned, repeatable setup of my Claude Code toolkit, for new cloud sessions and local machines.
 It stores the installer, the pins, my rules, and the role agents and domain skills I wrote for optional packs.
 It does not copy anyone else's files into this repo: third-party skills are pinned in `sources.lock` and
