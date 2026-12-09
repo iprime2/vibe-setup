@@ -1,0 +1,36 @@
+# Tests for a Python project managed with uv, installed by vibe-setup's trading-paper pack.
+# Dependencies come from uv.lock only (`uv sync --frozen`). Then every test_*.py runs with no network (its own
+# network namespace) and no secrets (an empty environment; no secrets are referenced in this file).
+name: tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - name: Install locked dependencies
+        run: uv sync --frozen
+      - name: Run every test_*.py (no network, no secrets)
+        run: |
+          set -f  # keep test_*.py for the test runner, not the shell
+          if .venv/bin/python -c "import pytest" 2>/dev/null; then
+            runner="-m pytest -q -p no:cacheprovider"
+          else
+            runner="-m unittest discover -s . -p test_*.py"
+          fi
+          # A fresh network namespace has only a loopback interface, so any outbound call fails;
+          # env -i drops every environment variable the job carries.
+          sudo unshare --net -- sudo -u "$(id -un)" env -i PATH=/usr/bin:/bin HOME="$HOME" LANG=C.UTF-8 \
+            .venv/bin/python $runner

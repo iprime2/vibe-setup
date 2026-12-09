@@ -7,9 +7,15 @@ set -u
 NSKILLS=$(( $(lockvar "$REPO" AGENT_SKILLS_LIST | wc -w) + 4 ))   # the lock's skills, ponytail, production-readiness, skill-scout and frontend-design
 NCMDS=$(lockvar "$REPO" AGENT_COMMANDS | wc -w | tr -d ' ')
 count() { ls "$1" 2>/dev/null | wc -l | tr -d ' '; }
-packvar() { ( . "$REPO/packs.conf"; eval "printf '%s' \"\${$1}\"" ); }
-ALL_PACKS="$(packvar PACKS)"
-ALL_ITEMS=""; for p in $ALL_PACKS; do ALL_ITEMS="$ALL_ITEMS $(packvar "PACK_$p")"; done
+packvar() { ( . "$REPO/packs.conf"; eval "printf '%s' \"\${$1:-}\"" ); }
+has_word() { case " $1 " in *" $2 "*) return 0 ;; esac; return 1; }
+# items_of PACK: a pack's items (a hyphenated pack name maps to underscores: trading-paper -> PACK_trading_paper).
+items_of() { packvar "PACK_${1//-/_}"; }
+EVERY_PACK="$(packvar PACKS)"
+OPT_IN="$(packvar PACKS_OPT_IN)"
+# ALL_PACKS: what "--pack all" installs, every pack but the opt-in ones (they change the base install).
+ALL_PACKS="$(for p in $EVERY_PACK; do has_word "$OPT_IN" "$p" || printf '%s ' "$p"; done | sed 's/ $//')"
+ALL_ITEMS=""; for p in $ALL_PACKS; do ALL_ITEMS="$ALL_ITEMS $(items_of "$p")"; done
 n_kind() { printf '%s\n' $ALL_ITEMS | grep -c "^$1:"; }
 NPSKILLS=$(( $(n_kind skill) + $(n_kind tob) + $(n_kind wsh) + $(n_kind ecc) + $(n_kind cf) + $(n_kind hm) + $(n_kind mp) ))
 NPCMDS=$(n_kind command)
@@ -21,7 +27,6 @@ HM1="$(printf '%s\n' $ALL_ITEMS | grep -m1 '^hm:' | cut -d: -f2)"
 MP1="$(printf '%s\n' $ALL_ITEMS | grep -m1 '^mp:' | cut -d: -f2)"
 item_path() { case "$2" in agent:*) echo "$1/agents/${2#*:}.md" ;; command:*) echo "$1/commands/${2#*:}.md" ;; *) echo "$1/skills/${2#*:}/SKILL.md" ;; esac; }
 show_warns() { printf '%s\n' "$OUT" | grep '^WARN' | sed 's/^/    info: /'; }
-has_word() { case " $1 " in *" $2 "*) return 0 ;; esac; return 1; }
 
 # The builder allowlist: the only agents with write tools, each with its default effort. Every other agent
 # in agents/ must stay read-only; a new agent with write tools fails here until it is added by name.
@@ -122,7 +127,7 @@ echo "== the pm pack (offline)"
 check "packs.conf lists the pm pack" has_word "$ALL_PACKS" pm
 pm_items="$(for it in $(packvar PACK_pm); do case "$it" in agent:*) echo "agents/${it#*:}.md" ;; command:*) echo "commands/${it#*:}.md" ;; *) echo "skills/${it#*:}" ;; esac; done | LC_ALL=C sort | xargs)"
 if [ "$pm_items" = "$PM_WANT" ]; then ok "PACK_pm lists exactly its eight items"; else bad "PACK_pm: [$pm_items], wanted [$PM_WANT]"; fi
-leak=""; for p in $ALL_PACKS; do [ "$p" = pm ] && continue; for it in $(packvar "PACK_$p"); do
+leak=""; for p in $EVERY_PACK; do [ "$p" = pm ] && continue; for it in $(items_of "$p"); do
   case "$it" in agent:*) has_word "$BUILDERS" "${it#*:}" && leak="$leak $p:$it" ;; esac; done; done
 if [ -z "$leak" ]; then ok "no other pack installs a builder"; else bad "builders outside the pm pack:$leak"; fi
 
@@ -209,7 +214,7 @@ echo "== without --pack nothing from the packs is installed; each pack alone add
 # names DIR: every installed skill folder, command and agent, as skills/X, commands/X.md, agents/X.md
 names() { (cd "$1" && { ls -d skills/*/ 2>/dev/null | sed 's#/$##'; ls commands/*.md agents/*.md 2>/dev/null; }) | LC_ALL=C sort; }
 expected_items() {
-  for it in $(packvar "PACK_$1"); do
+  for it in $(items_of "$1"); do
     case "$it" in agent:*) echo "agents/${it#*:}.md" ;; command:*) echo "commands/${it#*:}.md" ;; *) echo "skills/${it#*:}" ;; esac
   done | LC_ALL=C sort
 }
@@ -220,24 +225,71 @@ names "$HB/.claude" > "$W/base.names"
 want="$(for s in ponytail graphify production-readiness skill-scout frontend-design $(lockvar "$REPO" AGENT_SKILLS_LIST); do echo "skills/$s"; done | LC_ALL=C sort)"
 if [ "$(grep '^skills/' "$W/base.names")" = "$want" ]; then ok "default install: exactly the base skills from sources.lock, plus production-readiness, skill-scout and frontend-design"
 else bad "default install skills differ from sources.lock"; fi
-leak=""; for p in $ALL_PACKS; do for f in $(expected_items "$p"); do grep -qxF "$f" "$W/base.names" && leak="$leak $f"; done; done
+leak=""; for p in $EVERY_PACK; do for f in $(expected_items "$p"); do grep -qxF "$f" "$W/base.names" && leak="$leak $f"; done; done
 if [ -z "$leak" ]; then ok "default install: no pack item"; else bad "default install contains pack items:$leak"; fi
-for p in $ALL_PACKS; do
+for p in $EVERY_PACK; do
   Hp="$W/home-pack-$p"; mkdir -p "$Hp" "$W/c-pack-$p"; cd "$W/c-pack-$p" || exit 2
   capture env HOME="$Hp" bash "$REPO/bootstrap.sh" --pack "$p"
   expect_rc "--pack $p exits 0" 0
   names "$Hp/.claude" > "$W/pack-$p.names"
   added="$(LC_ALL=C comm -13 "$W/base.names" "$W/pack-$p.names")"
   removed="$(LC_ALL=C comm -23 "$W/base.names" "$W/pack-$p.names")"
-  if [ "$added" = "$(expected_items "$p")" ] && [ -z "$removed" ]; then
-    ok "--pack $p adds exactly its $(expected_items "$p" | wc -l | tr -d ' ') items and removes nothing"
+  # A pack that excludes graphify (packs.conf PACK_<name>_EXCLUDE) removes exactly graphify's skill.
+  want_removed=""; has_word "$(packvar "PACK_${p//-/_}_EXCLUDE")" graphify && want_removed="skills/graphify"
+  if [ "$added" = "$(expected_items "$p")" ] && [ "$removed" = "$want_removed" ]; then
+    ok "--pack $p adds exactly its $(expected_items "$p" | wc -l | tr -d ' ') items and removes ${want_removed:-nothing}"
   else
-    bad "--pack $p: added [$(echo $added)], removed [$(echo $removed)], wanted [$(expected_items "$p" | xargs)]"
+    bad "--pack $p: added [$(echo $added)], removed [$(echo $removed)], wanted [$(expected_items "$p" | xargs)] and removed [$want_removed]"
   fi
 done
 pm_added="$( [ -f "$W/pack-pm.names" ] && LC_ALL=C comm -13 "$W/base.names" "$W/pack-pm.names" | xargs)"
 if [ "$pm_added" = "$PM_WANT" ]; then ok "--pack pm installs exactly the project-manager and github-api skills, the four builders, qa-engineer and /gated-review"
 else bad "--pack pm installed [$pm_added], wanted [$PM_WANT]"; fi
+
+echo "== trading-paper: opt-in, no graphify, its own rule, a no-network CI workflow"
+check "trading-paper is an opt-in pack" has_word "$OPT_IN" trading-paper
+if has_word "$ALL_PACKS" trading-paper; then bad "--pack all includes trading-paper"; else ok "--pack all leaves trading-paper out"; fi
+check "its skill has matching frontmatter" test "$(fm "$REPO/skills/paper-trading-safety/SKILL.md" name)" = paper-trading-safety
+TP="$W/tp-proj"; HT="$W/home-tp"; mkdir -p "$TP" "$HT"; cd "$TP" || exit 2; git init -q
+capture env HOME="$HT" bash "$REPO/bootstrap.sh" --scope project --pack trading-paper --dry-run
+expect_rc "dry run exits 0" 0
+expect_out "the dry run leaves graphify out" "graphify: left out"
+if printf '%s\n' "$OUT" | grep -q "uv tool install graphifyy"; then bad "the dry run still installs graphify"; else ok "the dry run plans no graphify install"; fi
+expect_out "it plans the CI workflow copy" "cp $REPO/templates/ci-python-uv.yml $TP/.github/workflows/tests.yml"
+expect_out "and the pack's rule block" "append_block.py $TP/.claude/CLAUDE.md $REPO/rules/trading-paper.md pack:trading-paper"
+check "the dry run wrote no .claude" test ! -e "$TP/.claude"
+check "and no .github" test ! -e "$TP/.github"
+capture env HOME="$HT" bash "$REPO/bootstrap.sh" --scope project --pack trading-paper
+expect_rc "project install exits 0" 0
+show_warns
+check "paper-trading-safety is installed" test -f "$TP/.claude/skills/paper-trading-safety/SKILL.md"
+check "graphify's skill is not installed" test ! -e "$TP/.claude/skills/graphify"
+check "no graphify hooks were written" bash -c "! grep -qs graphify '$TP/.claude/settings.json'"
+check "the production-readiness skill is still installed" test -f "$TP/.claude/skills/production-readiness/SKILL.md"
+check "but its CLAUDE.md rule is left out" bash -c "! grep -q 'vibe-setup:begin:production' '$TP/.claude/CLAUDE.md'"
+check "the trading-paper rule is in CLAUDE.md" grep -q "Never place, modify or cancel a real order" "$TP/.claude/CLAUDE.md"
+check "the CI workflow is the template, byte for byte" cmp -s "$REPO/templates/ci-python-uv.yml" "$TP/.github/workflows/tests.yml"
+check "the pack is recorded" grep -qx "trading-paper" "$TP/.claude/.vibe-setup/packs"
+capture env HOME="$HT" bash "$REPO/bootstrap.sh" --scope project --pack trading-paper
+expect_rc "a re-run exits 0" 0
+expect_out "and finds the workflow up to date" "tests.yml is up to date"
+check "the rule block appears once" test "$(grep -c 'vibe-setup:begin:pack:trading-paper' "$TP/.claude/CLAUDE.md")" -eq 1
+printf '# my own steps\n' >> "$TP/.github/workflows/tests.yml"
+before="$(cksum < "$TP/.github/workflows/tests.yml")"
+capture env HOME="$HT" bash "$REPO/bootstrap.sh" --scope project --pack trading-paper
+expect_out "an edited workflow is reported" "WARN: pack trading-paper: .*tests.yml already exists and differs"
+check "and left as it is" test "$before" = "$(cksum < "$TP/.github/workflows/tests.yml")"
+capture env HOME="$HT" bash "$REPO/session-start.sh"
+expect_rc "session-start exits 0" 0
+expect_out "session-start leaves graphify out too" "graphify: left out (pack trading-paper excludes it)"
+HU="$W/home-tp-user"; mkdir -p "$HU" "$W/c-tp-user"; cd "$W/c-tp-user" || exit 2
+capture env HOME="$HU" bash "$REPO/bootstrap.sh" --pack trading-paper
+expect_rc "user-scope install exits 0" 0
+expect_out "at user scope the CI workflow is skipped with a note" "copied only with --scope project"
+check "and no .github folder is written" test ! -e "$W/c-tp-user/.github"
+check "the rule goes into the user CLAUDE.md" grep -q "vibe-setup:begin:pack:trading-paper" "$HU/.claude/CLAUDE.md"
+capture env HOME="$HU" bash "$REPO/bootstrap.sh" --pack all --dry-run
+if printf '%s\n' "$OUT" | grep -q "paper-trading-safety"; then bad "--pack all plans the trading-paper pack"; else ok "--pack all plans nothing from trading-paper"; fi
 
 echo "== a Trail of Bits pin that cannot be fetched stops with nothing installed"
 copy_repo "$W/tob-bad"

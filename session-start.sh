@@ -24,15 +24,32 @@ if [ -n "$PROFILE" ]; then
 fi
 command -v uv >/dev/null 2>&1 || die "uv is required but missing (this script does not install it)"
 
-echo "== graphify ($GRAPHIFY_SPEC)"
-if [ "$(id -u)" = 0 ]; then export UV_TOOL_BIN_DIR="${UV_TOOL_BIN_DIR:-/usr/local/bin}"; fi
-export PATH="${UV_TOOL_BIN_DIR:-$HOME/.local/bin}:$PATH"
-want="${GRAPHIFY_SPEC#*==}"
-if command -v graphify >/dev/null 2>&1 && [ "$(graphify --version 2>/dev/null | awk '{print $2}')" = "$want" ]; then
-  echo "graphify $want is already installed"
+# A pack recorded in .claude/.vibe-setup/packs may leave graphify out (packs.conf, PACK_<name>_EXCLUDE).
+skip_graphify=""
+if [ -f "$CLAUDE_DIR/.vibe-setup/packs" ]; then
+  recorded="$(cat "$CLAUDE_DIR/.vibe-setup/packs")"
+  [[ "$recorded" =~ ^[a-z0-9\ -]*$ ]] || die "unexpected content in $CLAUDE_DIR/.vibe-setup/packs"
+  # shellcheck source=packs.conf
+  . "$HERE/packs.conf"
+  for p in $recorded; do
+    v="PACK_${p//-/_}_EXCLUDE"
+    case " ${!v:-} " in *" graphify "*) skip_graphify="$p" ;; esac
+  done
+fi
+
+if [ -n "$skip_graphify" ]; then
+  echo "== graphify: left out (pack $skip_graphify excludes it)"
 else
-  echo "+ uv tool install $GRAPHIFY_SPEC --exclude-newer $GRAPHIFY_EXCLUDE_NEWER"
-  uv tool install "$GRAPHIFY_SPEC" --exclude-newer "$GRAPHIFY_EXCLUDE_NEWER"
+  echo "== graphify ($GRAPHIFY_SPEC)"
+  if [ "$(id -u)" = 0 ]; then export UV_TOOL_BIN_DIR="${UV_TOOL_BIN_DIR:-/usr/local/bin}"; fi
+  export PATH="${UV_TOOL_BIN_DIR:-$HOME/.local/bin}:$PATH"
+  want="${GRAPHIFY_SPEC#*==}"
+  if command -v graphify >/dev/null 2>&1 && [ "$(graphify --version 2>/dev/null | awk '{print $2}')" = "$want" ]; then
+    echo "graphify $want is already installed"
+  else
+    echo "+ uv tool install $GRAPHIFY_SPEC --exclude-newer $GRAPHIFY_EXCLUDE_NEWER"
+    uv tool install "$GRAPHIFY_SPEC" --exclude-newer "$GRAPHIFY_EXCLUDE_NEWER"
+  fi
 fi
 
 echo "== toolkit drift"
