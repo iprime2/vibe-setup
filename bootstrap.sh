@@ -235,9 +235,14 @@ for t in git curl python3 uv; do
 done
 
 # Per-pack settings (packs.conf): parts of the base install to leave out, a rule for CLAUDE.md, a CI workflow.
+# They describe one project, so they need --scope project: at user scope they would apply to every repo.
 EXCLUDE="" PACK_RULES="" PACK_CI="" PACK_CI_FROM=""
 for p in $SEL_PACKS; do
   u="${p//-/_}"
+  for k in EXCLUDE RULE CI; do
+    v="PACK_${u}_$k"
+    [ -z "${!v:-}" ] || [ "$SCOPE" = project ] || die "pack $p sets up one project (its CLAUDE.md rule, CI or left-out parts); run it with --scope project in that project"
+  done
   v="PACK_${u}_EXCLUDE"
   for x in ${!v:-}; do
     case "$x" in graphify|production-rule) ;; *) die "pack $p: unknown exclusion '$x' (expected graphify or production-rule)" ;; esac
@@ -328,6 +333,12 @@ fi
 
 if has "$EXCLUDE" graphify; then
   echo "== graphify: left out (a selected pack excludes it)"
+  # Leaving it out installs nothing new; a graphify an earlier install put here stays until removed by hand.
+  left=""
+  [ ! -e "$CLAUDE_DIR/skills/graphify" ] || left="$left $CLAUDE_DIR/skills/graphify,"
+  [ ! -f "$CLAUDE_DIR/CLAUDE.md" ] || ! grep -q '^[[:space:]]*# graphify[[:space:]]*$' "$CLAUDE_DIR/CLAUDE.md" || left="$left the '# graphify' section of $CLAUDE_DIR/CLAUDE.md,"
+  [ ! -f "$CLAUDE_DIR/settings.json" ] || ! grep -q graphify "$CLAUDE_DIR/settings.json" || left="$left the graphify hooks in $CLAUDE_DIR/settings.json,"
+  [ -z "$left" ] || echo "WARN: graphify from an earlier install is still here and is not removed:${left%,}; delete them by hand if this project should not use it"
 else
   echo "== graphify ($GRAPHIFY_SPEC)"
   if [ "$(id -u)" = 0 ]; then export UV_TOOL_BIN_DIR="${UV_TOOL_BIN_DIR:-/usr/local/bin}"; fi
@@ -376,6 +387,9 @@ run rm -rf "${CLAUDE_DIR:?}/skills/production-readiness"
 run cp -R "$HERE/skills/production-readiness" "$CLAUDE_DIR/skills/production-readiness"
 if has "$EXCLUDE" production-rule; then
   echo "production bar: the skill only; its CLAUDE.md rule is left out (a selected pack excludes it)"
+  if [ -f "$CLAUDE_DIR/CLAUDE.md" ] && grep -q '<!-- vibe-setup:begin:production -->' "$CLAUDE_DIR/CLAUDE.md"; then
+    echo "WARN: $CLAUDE_DIR/CLAUDE.md still has the production block from an earlier install; it is not removed (delete it, markers included, by hand)"
+  fi
 else
   run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md" "$HERE/rules/production.md" production
 fi
@@ -405,13 +419,13 @@ for pr in $PACK_RULES; do
   echo "== rule for pack ${pr%%=*}"
   run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md" "$HERE/${pr#*=}" "pack:${pr%%=*}"
 done
-# A pack's CI workflow goes into the project's own repo, so only at project scope, and never over a file that
-# already says something else.
+# A pack's CI workflow goes into the project's own repo (packs with one need --scope project), never over a file
+# that already says something else, and never through a symlinked folder.
 if [ -n "$PACK_CI" ]; then
   echo "== CI workflow for pack $PACK_CI_FROM"
   ci="$PWD/.github/workflows/tests.yml"
-  if [ "$SCOPE" != project ]; then
-    echo "WARN: pack $PACK_CI_FROM: the CI workflow is copied only with --scope project; copy $HERE/$PACK_CI to .github/workflows/tests.yml yourself"
+  if [ -L "$PWD/.github" ] || [ -L "$PWD/.github/workflows" ]; then
+    echo "WARN: pack $PACK_CI_FROM: .github or .github/workflows is a symlink; $PACK_CI not copied (copy it by hand)"
   elif [ -L "$ci" ] || { [ -e "$ci" ] && ! cmp -s "$HERE/$PACK_CI" "$ci"; }; then
     echo "WARN: pack $PACK_CI_FROM: $ci already exists and differs from $PACK_CI; left as it is (merge them by hand)"
   elif [ -e "$ci" ]; then

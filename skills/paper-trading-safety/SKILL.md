@@ -1,6 +1,6 @@
 ---
 name: paper-trading-safety
-description: Safety checklist for a paper-trading project that reads real broker market data but must never trade for real - an outbound endpoint allowlist with a test that fails on any POST, PUT or DELETE outside it, no order paths, atomic state writes, one-instance locking (a new broker token kills the old one), stale-quote detection (zero, one-sided or crossed quotes), exchange holidays and trading hours, and an injected clock for tests. Use when writing, reviewing or deploying code in a paper-trading project, adding a broker or data endpoint, or debugging fills, state or a dead session. Not for strategy research or live execution systems (the quant pack's skills cover those).
+description: Safety checklist for a paper-trading project that reads real broker market data but must never trade for real - an outbound endpoint allowlist with a test that fails on any POST, PUT or DELETE outside it, no order paths, atomic state writes, one-instance locking (a new broker token kills the old one), stale-quote detection (zero, one-sided, crossed, locked or old quotes), exchange holidays and trading hours, and an injected clock for tests. Use when writing, reviewing or deploying code in a paper-trading project, adding a broker or data endpoint, or debugging fills, state or a dead session. Not for strategy research or live execution systems (the quant pack's skills cover those).
 ---
 
 # Paper Trading Safety
@@ -29,8 +29,10 @@ honest. The project's `CLAUDE.md` carries the short rules; this is how to meet t
 ## 2. No order paths
 
 - No function, class or module that builds or sends an order, a position change or a funds transfer, and no
-  broker SDK call that does (`place_order`, `modify_order`, `cancel_order`, `exit_position`, `convert_position`,
-  `margin`, `payout`, and the like). Add these names to the static scan above.
+  call to any broker SDK method or endpoint that sends to an order, position or funds endpoint (for example
+  `place_order`, `modify_order`, `cancel_order`, `exit_position`, `convert_position`, `payout`, or a `/orders`,
+  `/positions` or `/funds` path). Add the project's broker's names and paths to the static scan above. Keep the
+  scan to broker calls: the paper engine's own simulated orders and margin model are fine.
 - Simulated orders are plain data handled by the paper engine; they never reach the broker client.
 - Credentials with trading permission are a risk even when unused: prefer a data-only key or a read-only
   permission set where the broker offers one.
@@ -82,7 +84,7 @@ honest. The project's `CLAUDE.md` carries the short rules; this is how to meet t
 
 ## 9. Secrets and logs
 
-- Secrets only from a gitignored `.env` (or the environment); `.env.example` lists the names with no values.
+- Secrets only from the gitignored `.env`, read at start; `.env.example` lists the names with no values.
 - Logs and error messages never contain tokens, keys or full request headers; redact before logging.
 - CI runs with no secrets and no network (the pack's `.github/workflows/tests.yml`).
 
@@ -90,7 +92,8 @@ honest. The project's `CLAUDE.md` carries the short rules; this is how to meet t
 
 - [ ] The allowlist test and the static write-call scan pass, and a deliberate POST outside the list fails them.
 - [ ] No order, position-modify or funds call exists anywhere in the code.
-- [ ] Fills use bid for sells and ask for buys; stale, one-sided and crossed quotes give no fill (tested).
+- [ ] Fills use bid for sells and ask for buys, deeper levels for size; zero, one-sided, crossed, locked and stale
+  quotes give no fill (tested).
 - [ ] State writes are atomic; a second instance exits on the lock.
 - [ ] Holidays, hours and expiry come from the exchange calendar and instrument master; the clock is injected.
 - [ ] No secret in code, logs, errors or the repository; tests pass with no network and no secrets.

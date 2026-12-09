@@ -231,7 +231,8 @@ its own when you ask to be grilled. Notes on the Hermes skills:
   which tracker writes are allowed. Its example personas lean on age and blunt language; a profile can tailor them.
 
 **Paper trading pack.** `trading-paper` is for a project that trades on paper only, against real broker market
-data. It is opt-in (not in `--pack all`) and pairs with `quant`, whose `quant-researcher` skill has an India F&O
+data. It sets up one project, so it runs only with `--scope project` (at user scope it would apply to every
+repo, and it stops). It is opt-in (not in `--pack all`) and pairs with `quant`, whose `quant-researcher` skill has an India F&O
 section (lot sizes, charges, expiry shifts, India VIX). It installs:
 
 - The `paper-trading-safety` skill: a checklist for an outbound endpoint allowlist with a test that fails on a
@@ -241,13 +242,16 @@ section (lot sizes, charges, expiry shifts, India VIX). It installs:
   order, position-modify or funds calls; network limited to market-data reads, the daily token call and
   notification webhooks; fills at the real best bid or ask; secrets only in a gitignored `.env`; backtest and paper
   code share pricing and costs.
-- With `--scope project`, `templates/ci-python-uv.yml` as `.github/workflows/tests.yml`: `uv sync --frozen`, then
-  every `test_*.py` (pytest when installed, else unittest) in a fresh network namespace with an empty environment,
-  so tests get no network and no secrets. An existing workflow that differs is never overwritten: the install
-  warns and leaves it. At user scope it is skipped with a warning.
+- `templates/ci-python-uv.yml` as `.github/workflows/tests.yml`: `uv sync --frozen` (uv pinned), then every
+  tracked `test_*.py` at any depth, by path (pytest when the lock has it, else unittest, which runs `TestCase`
+  classes only; no test files fails the job), in a fresh network namespace with only localhost up and an empty
+  environment. That keeps tests from reaching the network or secrets by accident; it is not a sandbox for hostile
+  code. An existing workflow that differs is never overwritten: the install warns and leaves it, and a symlinked
+  `.github` is not written through.
 
 It leaves out graphify (its hooks, CLI and `CLAUDE.md` section; `session-start.sh` skips it too) and the production
-rule's `CLAUDE.md` block; the `production-readiness` skill stays available on request.
+rule's `CLAUDE.md` block; the `production-readiness` skill stays available on request. Added to a project that
+already has them, it removes nothing: it warns and names what to delete by hand.
 
 **Licences.** Trail of Bits skills are CC-BY-SA-4.0; Anthropic's `frontend-design` is Apache-2.0; Ponytail, Agent
 Skills, wshobson, ECC, Cloudflare, Hermes Agent and Matt Pocock's skills are MIT. Every
@@ -451,7 +455,7 @@ is public, and anything committed stays readable in its git history.
 
 ## Tested (2026-10-26, Linux container, throwaway HOME)
 
-Every check in the bullets before "Fresh cloud sessions" is scripted in `tests/` (`bash tests/run.sh`, 458 checks
+Every check in the bullets before "Fresh cloud sessions" is scripted in `tests/` (`bash tests/run.sh`, 473 checks
 on 2026-12-09; CI runs it on every pull request). They never touch the real `~/.claude` or uv tools. The
 cloud-session results are manual.
 
@@ -509,10 +513,14 @@ cloud-session results are manual.
 - `trading-paper`: opt-in (left out of `--pack all`); the dry run plans the rule block and the workflow copy, no
   graphify, and writes nothing; the install has the skill, the rule once in `CLAUDE.md`, the workflow byte for byte,
   the production skill without its block and no graphify skill or hooks; a re-run is up to date; an edited workflow
-  is warned about and kept; `session-start.sh` skips graphify; at user scope the workflow is skipped with a warning.
+  is warned about and kept; a symlinked `.github` is not written through; `session-start.sh` skips graphify; user
+  scope is refused with nothing installed; added to a project with graphify and the production block, it warns,
+  names them and removes neither.
 - The CI template (`tests/test_ci_template.sh`): `uv sync --frozen`, read-only permissions, no persisted
-  credentials, every action pinned to a commit, no `secrets.`; its test step, run on fixture projects, cannot reach
-  the network, sees no secret from the job's environment, passes a passing project and fails a failing one.
+  credentials, every action and uv pinned, no `secrets.`; its test step, run on fixture projects, cannot reach the
+  network but can use localhost, sees no secret from the job's environment, has `.venv/bin` on `PATH`, runs tests in
+  a folder without `__init__.py`, passes a passing project and fails a failing one (with pytest and with the
+  unittest fallback), and fails when there are no test files.
 
 - Agents and the `pm` pack (offline): every agent outside the builder allowlist has exactly
   `tools: Read, Grep, Glob`; each of `junior-dev`, `mid-dev`, `senior-dev` and `lead-dev` has exactly `Read, Edit,

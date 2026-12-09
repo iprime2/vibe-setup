@@ -7,7 +7,9 @@ This project trades on paper against real broker market data. These rules hold f
 - Outbound network calls are limited to market-data GETs, the broker's daily token call, and notification
   webhooks. Anything else needs the owner's yes first, and goes into the endpoint allowlist with its test.
 - Simulated fills use the real best bid for a sell and the real best ask for a buy: never the last traded price or
-  the mid. A missing, one-sided or crossed quote means no fill.
+  the mid. Size beyond the top level fills at the next real depth levels, or partly; never at a better price.
+- A quote with a zero or missing side, only one side, bid above ask (crossed), bid equal to ask (locked), or an
+  exchange timestamp older than the set limit is unusable: no fill and no signal from it.
 - Secrets live only in a gitignored `.env`. Never print, log, commit or echo them, including in error messages and
   exception text.
 - Backtest and paper code share the same pricing and cost functions. When their behaviour diverges, write down

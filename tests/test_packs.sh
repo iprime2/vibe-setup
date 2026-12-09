@@ -229,9 +229,12 @@ leak=""; for p in $EVERY_PACK; do for f in $(expected_items "$p"); do grep -qxF 
 if [ -z "$leak" ]; then ok "default install: no pack item"; else bad "default install contains pack items:$leak"; fi
 for p in $EVERY_PACK; do
   Hp="$W/home-pack-$p"; mkdir -p "$Hp" "$W/c-pack-$p"; cd "$W/c-pack-$p" || exit 2
-  capture env HOME="$Hp" bash "$REPO/bootstrap.sh" --pack "$p"
-  expect_rc "--pack $p exits 0" 0
-  names "$Hp/.claude" > "$W/pack-$p.names"
+  # A pack with a rule, CI or exclusions sets up one project, so it runs only at project scope.
+  scope=""; for k in EXCLUDE RULE CI; do [ -z "$(packvar "PACK_${p//-/_}_$k")" ] || scope="--scope project"; done
+  d="$Hp/.claude"; if [ -n "$scope" ]; then git init -q; d="$W/c-pack-$p/.claude"; fi
+  capture env HOME="$Hp" bash "$REPO/bootstrap.sh" $scope --pack "$p"
+  expect_rc "--pack $p ${scope:+($scope) }exits 0" 0
+  names "$d" > "$W/pack-$p.names"
   added="$(LC_ALL=C comm -13 "$W/base.names" "$W/pack-$p.names")"
   removed="$(LC_ALL=C comm -23 "$W/base.names" "$W/pack-$p.names")"
   # A pack that excludes graphify (packs.conf PACK_<name>_EXCLUDE) removes exactly graphify's skill.
@@ -284,10 +287,23 @@ expect_rc "session-start exits 0" 0
 expect_out "session-start leaves graphify out too" "graphify: left out (pack trading-paper excludes it)"
 HU="$W/home-tp-user"; mkdir -p "$HU" "$W/c-tp-user"; cd "$W/c-tp-user" || exit 2
 capture env HOME="$HU" bash "$REPO/bootstrap.sh" --pack trading-paper
-expect_rc "user-scope install exits 0" 0
-expect_out "at user scope the CI workflow is skipped with a note" "copied only with --scope project"
+expect_rc "at user scope it is refused (exit 1)" 1
+expect_out "with the reason" "STOP: pack trading-paper sets up one project"
+check "nothing was installed in that HOME" test ! -e "$HU/.claude"
 check "and no .github folder is written" test ! -e "$W/c-tp-user/.github"
-check "the rule goes into the user CLAUDE.md" grep -q "vibe-setup:begin:pack:trading-paper" "$HU/.claude/CLAUDE.md"
+TO="$W/tp-old"; HO="$W/home-tp-old"; mkdir -p "$TO" "$HO"; cd "$TO" || exit 2; git init -q
+capture env HOME="$HO" bash "$REPO/bootstrap.sh" --scope project
+expect_rc "a base project install exits 0" 0
+capture env HOME="$HO" bash "$REPO/bootstrap.sh" --scope project --pack trading-paper
+expect_rc "adding trading-paper to it exits 0" 0
+expect_out "it warns that the earlier graphify stays" "WARN: graphify from an earlier install is still here"
+expect_out "and names its skill" "$TO/.claude/skills/graphify"
+expect_out "and that the production block stays" "still has the production block from an earlier install"
+check "it removes neither" grep -q "vibe-setup:begin:production" "$TO/.claude/CLAUDE.md"
+mkdir -p "$W/tp-link-target" "$W/tp-link"; cd "$W/tp-link" || exit 2; git init -q; ln -s "$W/tp-link-target" .github
+capture env HOME="$HT" bash "$REPO/bootstrap.sh" --scope project --pack trading-paper
+expect_out "a symlinked .github is reported" "WARN: pack trading-paper: .github or .github/workflows is a symlink"
+check "and nothing is written through it" test ! -e "$W/tp-link-target/workflows"
 capture env HOME="$HU" bash "$REPO/bootstrap.sh" --pack all --dry-run
 if printf '%s\n' "$OUT" | grep -q "paper-trading-safety"; then bad "--pack all plans the trading-paper pack"; else ok "--pack all plans nothing from trading-paper"; fi
 
