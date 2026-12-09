@@ -13,8 +13,9 @@ honest. The project's `CLAUDE.md` carries the short rules; this is how to meet t
 
 ## 1. Outbound endpoint allowlist
 
-- Keep one allowlist in code: method, host and path pattern for each permitted call. It covers market-data GETs,
-  the daily token call and notification webhooks, and nothing else.
+- Keep one allowlist in code: method, host and path pattern for each permitted call. It covers read-only market-data
+  calls (by any method: some brokers' quote APIs are POST), the daily token call and notification webhooks, and
+  nothing else. A POST is allowed only as an exact method, host and path entry, never by a wildcard.
 - Every HTTP call goes through one client that checks the allowlist before sending, and refuses anything else
   with an error that names the method and path (never the headers or body, which may hold secrets).
 - **A test that fails when code introduces a write call outside the allowlist.** Two parts:

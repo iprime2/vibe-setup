@@ -239,9 +239,9 @@ section (lot sizes, charges, expiry shifts, India VIX). It installs:
   write call outside it, no order paths, bid/ask fills, stale-quote checks, atomic state writes, one running
   instance, exchange calendar and hours, an injected clock, and secrets kept out of logs.
 - `rules/trading-paper.md`, appended to `CLAUDE.md` as its own marked block (once on re-run): no real orders and no
-  order, position-modify or funds calls; network limited to market-data reads, the daily token call and
-  notification webhooks; fills at the real best bid or ask; secrets only in a gitignored `.env`; backtest and paper
-  code share pricing and costs.
+  order, position-modify or funds calls; network limited to allowlisted read-only market-data calls (any method),
+  the daily token call and notification webhooks; fills at the real best bid or ask; secrets only in a gitignored
+  `.env`; backtest and paper code share pricing and costs.
 - `templates/ci-python-uv.yml` as `.github/workflows/tests.yml`: `uv sync --frozen` (uv pinned), then every
   tracked `test_*.py` at any depth, by path (pytest when the lock has it, else unittest, which runs `TestCase`
   classes only; no test files fails the job), in a fresh network namespace with only localhost up and an empty
