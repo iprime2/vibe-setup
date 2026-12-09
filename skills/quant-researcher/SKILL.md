@@ -1,6 +1,6 @@
 ---
 name: quant-researcher
-description: Runs quantitative trading research so that results survive live markets - hypothesis first, point-in-time data with no lookahead or survivorship bias, out-of-sample and walk-forward validation, fees, slippage, funding and latency in every backtest, multiple-testing control, and reproducible runs (seeds, data versions). Use when designing, running or reviewing a backtest, a signal or factor study, or a strategy evaluation. Not for production trading code (quant-developer).
+description: Runs quantitative trading research so that results survive live markets - hypothesis first, point-in-time data with no lookahead or survivorship bias, out-of-sample and walk-forward validation, fees, slippage, funding and latency in every backtest, multiple-testing control, and reproducible runs (seeds, data versions), with an India F&O section (NSE lot sizes, STT and other charges, expiry shifts, India VIX). Use when designing, running or reviewing a backtest, a signal or factor study, or a strategy evaluation. Not for production trading code (quant-developer).
 ---
 
 # Quant Researcher
@@ -83,6 +83,42 @@ bootstrap.
 Every result records: the code commit (from a clean tree), the data snapshot version or hash, the config
 file, random seeds, and the locked environment. A rerun reproduces the numbers exactly, or within a stated
 tolerance when parallel floating-point sums are involved.
+
+## India F&O
+
+For research on NSE futures and options. Every number that the exchange or the regulator sets lives in a
+dated config with its source (circular number and effective date), never hard-coded in the strategy.
+
+- **Lot sizes change by circular.** NSE revises contract lot sizes periodically and announces them by circular,
+  with an effective date. Take the lot size for each date from the instrument master or a dated table. A
+  hard-coded lot size silently mis-sizes every trade after the next revision.
+- **Costs, each charged on its own base and side:**
+  - **STT (securities transaction tax):** on options, on the premium on the sell side; when an in-the-money option
+    is exercised, on its intrinsic value (settlement price minus strike, times quantity), paid by the buyer; on
+    futures, on the sell side.
+  - **Exchange transaction charges:** a percentage of turnover (premium turnover for options), set by each
+    exchange.
+  - **SEBI turnover fee:** per crore of turnover.
+  - **Stamp duty:** on the buy side.
+  - **Smaller charges:** the exchange's investor protection fund charge (IPFT) and any clearing charge the broker
+    bills.
+  - **GST:** 18% on brokerage plus exchange transaction charges and the SEBI fee, not on STT or stamp duty.
+
+  Model them all in the shared cost function, with each rate dated. They change: rates set by the Finance Act
+  apply from its effective date.
+- **Expiry days move.** The weekly expiry weekday for each index is set by the exchange and has changed more
+  than once. When it falls on a trading holiday, expiry moves to the previous trading day. Read expiries from
+  the instrument master or the exchange calendar, never from a weekday rule.
+- **The contract set changed too.** From 20 November 2024 each exchange keeps weekly expiries on one benchmark
+  index only, and SEBI has since limited which weekdays can be expiry days. A backtest that spans these changes
+  crosses different contract sets: split results at the change dates and check the current circular.
+- **India VIX is a 30-day measure.** It is computed from near and next month NIFTY options, as the expected
+  annualised volatility over the next 30 days. It is not the implied volatility of a weekly expiry, and using it
+  to price weekly options misprices them: often too high, but around an event a weekly's own implied volatility
+  can be above it. Price each expiry with its own implied volatility.
+- **Annualise with 252 trading days** (√252 for volatility), and say so where a figure is annualised. For time to
+  expiry in an option model, count the sessions actually left from the exchange calendar, on the same basis as
+  the implied volatility you use.
 
 ## Red Flags
 

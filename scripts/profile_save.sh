@@ -131,7 +131,7 @@ fi
 
 PACKS_USED=""
 if [ -f "$CLAUDE_DIR/.vibe-setup/packs" ]; then PACKS_USED="$(cat "$CLAUDE_DIR/.vibe-setup/packs")"; fi
-[[ "$PACKS_USED" =~ ^[a-z0-9\ ]*$ ]] || die "unexpected content in $CLAUDE_DIR/.vibe-setup/packs"
+[[ "$PACKS_USED" =~ ^[a-z0-9\ -]*$ ]] || die "unexpected content in $CLAUDE_DIR/.vibe-setup/packs"
 
 OUT="$HERE/profiles/$NAME"
 mkdir -p "$OUT"

@@ -167,7 +167,8 @@ fi
 # third-party skills against the pins in sources.lock, and a skill name may come from one source only.
 SEL_PACKS="" FP_SKILLS="" FP_AGENTS="" FP_COMMANDS="" TOB_SEL="" WSH_SEL="" ECC_SEL="" CF_SEL="" HM_SEL="" MP_SEL=""
 for p in ${PACK_ARGS//,/ }; do
-  if [ "$p" = all ]; then p="$PACKS"; fi
+  # "all" is every pack except the opt-in ones, which change the base install and must be named.
+  if [ "$p" = all ]; then p=""; for q in $PACKS; do has "${PACKS_OPT_IN:-}" "$q" || p="$p $q"; done; fi
   for q in $p; do
     has "$PACKS" "$q" || die "unknown pack: $q (known: $PACKS, all)"
     has "$SEL_PACKS" "$q" || SEL_PACKS="${SEL_PACKS:+$SEL_PACKS }$q"
@@ -176,8 +177,8 @@ done
 taken="ponytail graphify $AGENT_SKILLS_LIST"
 take_skill() { if has "$taken" "$1"; then die "pack skill '$1' clashes with a skill from another source"; fi; taken="$taken $1"; }
 for p in $SEL_PACKS; do
-  v="PACK_$p"
-  [ -n "${!v:-}" ] || die "packs.conf lists pack '$p' in PACKS but has no PACK_$p line"
+  v="PACK_${p//-/_}"
+  [ -n "${!v:-}" ] || die "packs.conf lists pack '$p' in PACKS but has no $v line"
   for it in ${!v}; do
     n="${it#*:}"
     case "$it" in
@@ -231,6 +232,37 @@ for t in git curl python3 uv node claude; do
 done
 for t in git curl python3 uv; do
   command -v "$t" >/dev/null 2>&1 || die "$t is required but missing (this script does not install it)"
+done
+
+# Per-pack settings (packs.conf): parts of the base install to leave out, a rule for CLAUDE.md, a CI workflow.
+# They describe one project, so they need --scope project: at user scope they would apply to every repo.
+EXCLUDE="" PACK_RULES="" PACK_CI="" PACK_CI_FROM=""
+for p in $SEL_PACKS; do
+  u="${p//-/_}"
+  for k in EXCLUDE RULE CI; do
+    v="PACK_${u}_$k"
+    [ -z "${!v:-}" ] || [ "$SCOPE" = project ] || die "pack $p sets up one project (its CLAUDE.md rule, CI or left-out parts); run it with --scope project in that project"
+  done
+  v="PACK_${u}_EXCLUDE"
+  for x in ${!v:-}; do
+    case "$x" in graphify|production-rule) ;; *) die "pack $p: unknown exclusion '$x' (expected graphify or production-rule)" ;; esac
+    has "$EXCLUDE" "$x" || EXCLUDE="${EXCLUDE:+$EXCLUDE }$x"
+  done
+  v="PACK_${u}_RULE"
+  if [ -n "${!v:-}" ]; then
+    f="${!v}"
+    [[ "$f" =~ ^rules/[a-z0-9-]+\.md$ ]] || die "pack $p: its rule must be a rules/NAME.md file (got $f)"
+    [ -f "$HERE/$f" ] && [ ! -L "$HERE/$f" ] || die "pack $p: $f is missing"
+    PACK_RULES="${PACK_RULES:+$PACK_RULES }$p=$f"
+  fi
+  v="PACK_${u}_CI"
+  if [ -n "${!v:-}" ]; then
+    f="${!v}"
+    [[ "$f" =~ ^templates/[a-z0-9-]+\.yml$ ]] || die "pack $p: its CI workflow must be a templates/NAME.yml file (got $f)"
+    [ -f "$HERE/$f" ] && [ ! -L "$HERE/$f" ] || die "pack $p: $f is missing"
+    [ -z "$PACK_CI" ] || [ "$PACK_CI" = "$f" ] || die "packs $PACK_CI_FROM and $p both install a CI workflow; pick one"
+    PACK_CI="$f" PACK_CI_FROM="$p"
+  fi
 done
 
 tmp="$(mktemp -d)"
@@ -299,16 +331,26 @@ if [ -n "$MP_SEL" ]; then
   check_pinned_skills "$MATTPOCOCK_REPO" "$mpsrc" "$MATTPOCOCK_SKILL_PATHS" "$MP_SEL"
 fi
 
-echo "== graphify ($GRAPHIFY_SPEC)"
-if [ "$(id -u)" = 0 ]; then export UV_TOOL_BIN_DIR="${UV_TOOL_BIN_DIR:-/usr/local/bin}"; fi
-export PATH="${UV_TOOL_BIN_DIR:-$HOME/.local/bin}:$PATH"
-run uv tool install "$GRAPHIFY_SPEC" --exclude-newer "$GRAPHIFY_EXCLUDE_NEWER"
-# graphify rewrites its CLAUDE.md section down to the next "# " heading, which cut off a vibe-setup begin
-# marker sitting below it (older runs put blocks there); move this repo's blocks above it first.
-if [ -f "$CLAUDE_DIR/CLAUDE.md" ]; then run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md"; fi
-if [ "$SCOPE" = project ]; then run graphify install --project; else run graphify install; fi
-if [ "$DRY" != 1 ] && [ -f "$CLAUDE_DIR/settings.json" ]; then
-  run python3 -I "$HERE/scripts/failopen_hooks.py" "$CLAUDE_DIR/settings.json"
+if has "$EXCLUDE" graphify; then
+  echo "== graphify: left out (a selected pack excludes it)"
+  # Leaving it out installs nothing new; a graphify an earlier install put here stays until removed by hand.
+  left=""
+  [ ! -e "$CLAUDE_DIR/skills/graphify" ] || left="$left $CLAUDE_DIR/skills/graphify,"
+  [ ! -f "$CLAUDE_DIR/CLAUDE.md" ] || ! grep -q '^[[:space:]]*# graphify[[:space:]]*$' "$CLAUDE_DIR/CLAUDE.md" || left="$left the '# graphify' section of $CLAUDE_DIR/CLAUDE.md,"
+  [ ! -f "$CLAUDE_DIR/settings.json" ] || ! grep -q graphify "$CLAUDE_DIR/settings.json" || left="$left the graphify hooks in $CLAUDE_DIR/settings.json,"
+  [ -z "$left" ] || echo "WARN: graphify from an earlier install is still here and is not removed:${left%,}; delete them by hand if this project should not use it"
+else
+  echo "== graphify ($GRAPHIFY_SPEC)"
+  if [ "$(id -u)" = 0 ]; then export UV_TOOL_BIN_DIR="${UV_TOOL_BIN_DIR:-/usr/local/bin}"; fi
+  export PATH="${UV_TOOL_BIN_DIR:-$HOME/.local/bin}:$PATH"
+  run uv tool install "$GRAPHIFY_SPEC" --exclude-newer "$GRAPHIFY_EXCLUDE_NEWER"
+  # graphify rewrites its CLAUDE.md section down to the next "# " heading, which cut off a vibe-setup begin
+  # marker sitting below it (older runs put blocks there); move this repo's blocks above it first.
+  if [ -f "$CLAUDE_DIR/CLAUDE.md" ]; then run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md"; fi
+  if [ "$SCOPE" = project ]; then run graphify install --project; else run graphify install; fi
+  if [ "$DRY" != 1 ] && [ -f "$CLAUDE_DIR/settings.json" ]; then
+    run python3 -I "$HERE/scripts/failopen_hooks.py" "$CLAUDE_DIR/settings.json"
+  fi
 fi
 
 echo "== ponytail @ ${PONYTAIL_SHA:0:8}"
@@ -343,7 +385,14 @@ install_pinned_skills "$antsrc" "$ANTHROPIC_SKILL_PATHS" "$ANT_SEL"
 echo "== production bar"
 run rm -rf "${CLAUDE_DIR:?}/skills/production-readiness"
 run cp -R "$HERE/skills/production-readiness" "$CLAUDE_DIR/skills/production-readiness"
-run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md" "$HERE/rules/production.md" production
+if has "$EXCLUDE" production-rule; then
+  echo "production bar: the skill only; its CLAUDE.md rule is left out (a selected pack excludes it)"
+  if [ -f "$CLAUDE_DIR/CLAUDE.md" ] && grep -q '<!-- vibe-setup:begin:production -->' "$CLAUDE_DIR/CLAUDE.md"; then
+    echo "WARN: $CLAUDE_DIR/CLAUDE.md still has the production block from an earlier install; it is not removed (delete it, markers included, by hand)"
+  fi
+else
+  run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md" "$HERE/rules/production.md" production
+fi
 
 # skill-scout is installed by default: a read-only search of the skills.sh directory that proposes pinning a skill
 # through this repo instead of installing it (the find-skills workflow installs unpinned with -y).
@@ -366,6 +415,26 @@ if [ -n "$SEL_PACKS" ]; then
   install_pinned_skills "$hmsrc" "$HERMES_SKILL_PATHS" "$HM_SEL"
   install_pinned_skills "$mpsrc" "$MATTPOCOCK_SKILL_PATHS" "$MP_SEL"
 fi
+for pr in $PACK_RULES; do
+  echo "== rule for pack ${pr%%=*}"
+  run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md" "$HERE/${pr#*=}" "pack:${pr%%=*}"
+done
+# A pack's CI workflow goes into the project's own repo (packs with one need --scope project), never over a file
+# that already says something else, and never through a symlinked folder.
+if [ -n "$PACK_CI" ]; then
+  echo "== CI workflow for pack $PACK_CI_FROM"
+  ci="$PWD/.github/workflows/tests.yml"
+  if [ -L "$PWD/.github" ] || [ -L "$PWD/.github/workflows" ]; then
+    echo "WARN: pack $PACK_CI_FROM: .github or .github/workflows is a symlink; $PACK_CI not copied (copy it by hand)"
+  elif [ -L "$ci" ] || { [ -e "$ci" ] && ! cmp -s "$HERE/$PACK_CI" "$ci"; }; then
+    echo "WARN: pack $PACK_CI_FROM: $ci already exists and differs from $PACK_CI; left as it is (merge them by hand)"
+  elif [ -e "$ci" ]; then
+    echo "$ci is up to date"
+  else
+    run mkdir -p "$PWD/.github/workflows"
+    run cp "$HERE/$PACK_CI" "$ci"
+  fi
+fi
 
 # Project scope: remember exactly what upstream looked like, so tailoring can be diffed and captured.
 # Pack items count as upstream too; the packs file lets profile_save.sh record them with a profile.
@@ -375,7 +444,7 @@ if [ "$SCOPE" = project ]; then
   packs_file="$CLAUDE_DIR/.vibe-setup/packs"
   prev=""
   if [ -f "$packs_file" ]; then prev="$(cat "$packs_file")"; fi
-  [[ "$prev" =~ ^[a-z0-9\ ]*$ ]] || prev=""
+  [[ "$prev" =~ ^[a-z0-9\ -]*$ ]] || prev=""
   for q in $prev; do
     has "$SEL_PACKS" "$q" || echo "WARN: pack '$q' was installed here before but is not selected now; its files stay in $CLAUDE_DIR and profile_save.sh would capture them as tailoring. Re-run with --pack $q, or delete them."
   done
@@ -483,7 +552,7 @@ fi
 
 echo "== summary"
 if [ "$DRY" != 1 ]; then
-  graphify --version
+  if has "$EXCLUDE" graphify; then echo "graphify: left out"; else graphify --version; fi
   echo "skills:   $(ls "$CLAUDE_DIR/skills" | tr '\n' ' ')"
   echo "commands: $(ls "$CLAUDE_DIR/commands" | tr '\n' ' ')"
   echo "agents:   $(ls "$CLAUDE_DIR/agents" | tr '\n' ' ')"

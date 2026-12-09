@@ -114,6 +114,7 @@ need plugin-only features (`${CLAUDE_PLUGIN_ROOT}`, MCP servers, hooks) or conta
 
 `--pack NAME[,NAME]` (repeatable, or `--pack all`) adds optional packs defined in `packs.conf`. Without it,
 `bootstrap.sh` installs exactly the base toolkit above. Pack names are checked before anything is installed.
+`trading-paper` is opt-in: `--pack all` leaves it out, so name it to get it.
 
 | Pack | Written here | Third-party (pinned) |
 |---|---|---|
@@ -128,6 +129,7 @@ need plugin-only features (`${CLAUDE_PLUGIN_ROOT}`, MCP servers, hooks) or conta
 | `memory` | skill `agent-memory`; commands `/learn`, `/promote-lessons`, `/handoff`, `/pickup`, `/recall`, `/curate` (see "Memory and handoffs") | |
 | `pm` | skills `project-manager`, `github-api`; agents `junior-dev`, `mid-dev`, `senior-dev`, `lead-dev`, `qa-engineer`; command `/gated-review` (see "Project manager pack") | |
 | `product` | | Hermes `one-three-one-rule`, `spike`, `adversarial-ux-test`; Matt Pocock `grill-me`, `grilling`, `to-questionnaire` (see "Product pack") |
+| `trading-paper` | skill `paper-trading-safety`; rule `rules/trading-paper.md`; CI `templates/ci-python-uv.yml` (see "Paper trading pack"). Leaves out graphify and the production rule | |
 
 The role agents are read-only (`tools: Read, Grep, Glob`); of the agents written here, only the `pm` pack's
 builders write (Agent Skills' own agents are covered below). `/tiered-review` picks the tier from the diff
@@ -227,6 +229,29 @@ its own when you ask to be grilled. Notes on the Hermes skills:
 - `spike` mentions the GSD system and an `npx` installer for it; nothing is installed without your approval.
 - `adversarial-ux-test` creates tickets and uses browser tools: the project's `AGENTS.md` (or the `pm` pack) decides
   which tracker writes are allowed. Its example personas lean on age and blunt language; a profile can tailor them.
+
+**Paper trading pack.** `trading-paper` is for a project that trades on paper only, against real broker market
+data. It sets up one project, so it runs only with `--scope project` (at user scope it would apply to every
+repo, and it stops). It is opt-in (not in `--pack all`) and pairs with `quant`, whose `quant-researcher` skill has an India F&O
+section (lot sizes, charges, expiry shifts, India VIX). It installs:
+
+- The `paper-trading-safety` skill: a checklist for an outbound endpoint allowlist with a test that fails on a
+  write call outside it, no order paths, bid/ask fills, stale-quote checks, atomic state writes, one running
+  instance, exchange calendar and hours, an injected clock, and secrets kept out of logs.
+- `rules/trading-paper.md`, appended to `CLAUDE.md` as its own marked block (once on re-run): no real orders and no
+  order, position-modify or funds calls; network limited to allowlisted read-only market-data calls (any method),
+  the daily token call and notification webhooks; fills at the real best bid or ask; secrets only in a gitignored
+  `.env`; backtest and paper code share pricing and costs.
+- `templates/ci-python-uv.yml` as `.github/workflows/tests.yml`: `uv sync --frozen` (uv pinned), then every
+  tracked `test_*.py` at any depth, by path (pytest when the lock has it, else unittest, which runs `TestCase`
+  classes only; no test files fails the job), in a fresh network namespace with only localhost up and an empty
+  environment. That keeps tests from reaching the network or secrets by accident; it is not a sandbox for hostile
+  code. An existing workflow that differs is never overwritten: the install warns and leaves it, and a symlinked
+  `.github` is not written through.
+
+It leaves out graphify (its hooks, CLI and `CLAUDE.md` section; `session-start.sh` skips it too) and the production
+rule's `CLAUDE.md` block; the `production-readiness` skill stays available on request. Added to a project that
+already has them, it removes nothing: it warns and names what to delete by hand.
 
 **Licences.** Trail of Bits skills are CC-BY-SA-4.0; Anthropic's `frontend-design` is Apache-2.0; Ponytail, Agent
 Skills, wshobson, ECC, Cloudflare, Hermes Agent and Matt Pocock's skills are MIT. Every
@@ -368,6 +393,8 @@ before relying on it, and a newer correction wins; a saved handoff is never edit
 | `profiles/<name>/` | Saved tailoring for one product (created by `profile_save.sh`) |
 | `rules/CLAUDE.md` | My standing rules for agents; installed only with `--with-rules` |
 | `rules/production.md`, `skills/production-readiness/` | The production bar: a standing rule for `CLAUDE.md` and its checklist skill; installed by default |
+| `rules/trading-paper.md`, `skills/paper-trading-safety/` | The `trading-paper` pack's `CLAUDE.md` rule and checklist skill |
+| `templates/ci-python-uv.yml` | A no-network, no-secrets test workflow for uv projects, copied by the `trading-paper` pack |
 | `docs/context-mode.md` | Evaluation notes on `context-mode`; not installed |
 | `docs/workflow.md`, `docs/ticket-templates.md` | The working flow for a vibe-coded project, with diagrams, and its ticket, epic and bug templates; not installed |
 | `tests/` | Regression tests: `bash tests/run.sh` (needs network; uses a throwaway HOME) |
@@ -428,8 +455,8 @@ is public, and anything committed stays readable in its git history.
 
 ## Tested (2026-10-26, Linux container, throwaway HOME)
 
-Every check in the bullets before "Fresh cloud sessions" is scripted in `tests/` (`bash tests/run.sh`, 410 checks
-on 2026-12-06; CI runs it on every pull request). They never touch the real `~/.claude` or uv tools. The
+Every check in the bullets before "Fresh cloud sessions" is scripted in `tests/` (`bash tests/run.sh`, 473 checks
+on 2026-12-09; CI runs it on every pull request). They never touch the real `~/.claude` or uv tools. The
 cloud-session results are manual.
 
 - Dry run (graphify's dependencies date-pinned with `--exclude-newer`); full install; re-run (no duplicates);
@@ -483,6 +510,17 @@ cloud-session results are manual.
   is installed with `grill-me`; the snapshot covers the packs and `profile_save.sh` finds nothing to save; a profile saved with
   packs records them, keeps the `LICENSE` in a tailored third-party skill, and replays them without `--pack`;
   dropping the packs on a re-run prints a warning.
+- `trading-paper`: opt-in (left out of `--pack all`); the dry run plans the rule block and the workflow copy, no
+  graphify, and writes nothing; the install has the skill, the rule once in `CLAUDE.md`, the workflow byte for byte,
+  the production skill without its block and no graphify skill or hooks; a re-run is up to date; an edited workflow
+  is warned about and kept; a symlinked `.github` is not written through; `session-start.sh` skips graphify; user
+  scope is refused with nothing installed; added to a project with graphify and the production block, it warns,
+  names them and removes neither.
+- The CI template (`tests/test_ci_template.sh`): `uv sync --frozen`, read-only permissions, no persisted
+  credentials, every action and uv pinned, no `secrets.`; its test step, run on fixture projects, cannot reach the
+  network but can use localhost, sees no secret from the job's environment, has `.venv/bin` on `PATH`, runs tests in
+  a folder without `__init__.py`, passes a passing project and fails a failing one (with pytest and with the
+  unittest fallback), and fails when there are no test files.
 
 - Agents and the `pm` pack (offline): every agent outside the builder allowlist has exactly
   `tools: Read, Grep, Glob`; each of `junior-dev`, `mid-dev`, `senior-dev` and `lead-dev` has exactly `Read, Edit,

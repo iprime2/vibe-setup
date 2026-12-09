@@ -15,7 +15,8 @@ Words you can add to the last line of the prompt:
 - `working flow`: after the install, offer to set up the working flow in `docs/workflow.md` (rules, templates,
   board); nothing is written without your yes.
 - `packs <list>`: also install optional packs, comma-separated (`roles`, `quant`, `systems`, `web3`,
-  `fintech`, `security`, `mobile`, `ops`, `memory`, `pm`, `product`, or `all`); see "Packs" in the README. `memory` adds
+  `fintech`, `security`, `mobile`, `ops`, `memory`, `pm`, `product`, `trading-paper`, or `all`, which
+  leaves out `trading-paper`); see "Packs" in the README. `memory` adds
   `/learn`, `/handoff` and `/pickup` for lessons and handoffs kept in the project repo. `pm` adds the
   project-manager and github-api skills, four builder agents, `qa-engineer` and `/gated-review`; use it with
   `roles` and `memory`.

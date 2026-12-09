@@ -1,0 +1,52 @@
+# Tests for a Python project managed with uv, installed by vibe-setup's trading-paper pack.
+# Dependencies come from uv.lock only (`uv sync --frozen`). Then every test_*.py runs with no network (its own
+# network namespace) and no secrets (an empty environment; no secrets are referenced in this file).
+name: tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.11.32"
+      - name: Install locked dependencies
+        run: uv sync --frozen
+      - name: Run every test_*.py (no network, no secrets)
+        run: |
+          # Every tracked test_*.py at any depth, passed by path (unittest discovery skips folders without
+          # __init__.py). No test files is an error, not a pass.
+          mapfile -d '' files < <(git ls-files -z -- ':(glob)**/test_*.py')
+          if [ "${#files[@]}" -eq 0 ]; then echo "::error::no test_*.py file is tracked"; exit 1; fi
+          if .venv/bin/python -c "import pytest" 2>/dev/null; then
+            runner=(-m pytest -q -p no:cacheprovider)
+          else
+            echo "pytest is not in uv.lock, so unittest runs the files: it finds unittest.TestCase classes only"
+            runner=(-m unittest)
+          fi
+          # A fresh network namespace has only a loopback interface, which starts down: bring it up (as root, before
+          # dropping back to the runner user) so tests can use localhost. Nothing else is reachable. env -i drops
+          # every variable the job carries. This stops tests reaching the network or secrets by accident; it is not
+          # a sandbox against hostile code (the runner user can sudo).
+          lo_up='import fcntl, socket, struct
+          s, req = socket.socket(), struct.pack("16sH22x", b"lo", 0)
+          flags = struct.unpack("16sH22x", fcntl.ioctl(s, 0x8913, req))[1]  # SIOCGIFFLAGS
+          fcntl.ioctl(s, 0x8914, struct.pack("16sH22x", b"lo", flags | 1))  # SIOCSIFFLAGS, IFF_UP'
+          sudo unshare --net -- bash -c \
+            '.venv/bin/python -I -c "$1" && exec sudo -u "$2" env -i PATH="$3" HOME="$4" LANG=C.UTF-8 .venv/bin/python "${@:5}"' \
+            _ "$lo_up" "$(id -un)" "$PWD/.venv/bin:/usr/bin:/bin" "$HOME" "${runner[@]}" "${files[@]}"
