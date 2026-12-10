@@ -400,6 +400,12 @@ echo "== skill scout"
 run rm -rf "${CLAUDE_DIR:?}/skills/skill-scout"
 run cp -R "$HERE/skills/skill-scout" "$CLAUDE_DIR/skills/skill-scout"
 
+# reel-watch is installed by default: it reads short videos through the user's own reel-extract API
+# (docs/reel-api.md), unpacks the zip safely and never handles the API token.
+echo "== reel watch"
+run rm -rf "${CLAUDE_DIR:?}/skills/reel-watch"
+run cp -R "$HERE/skills/reel-watch" "$CLAUDE_DIR/skills/reel-watch"
+
 if [ -n "$SEL_PACKS" ]; then
   echo "== packs: $SEL_PACKS"
   for s in $FP_SKILLS; do
@@ -450,7 +456,7 @@ if [ "$SCOPE" = project ]; then
   done
   run rm -rf "${snap:?}"
   run mkdir -p "$snap/skills" "$snap/commands" "$snap/agents"
-  for s in ponytail production-readiness skill-scout $ANT_SEL $AGENT_SKILLS_LIST $FP_SKILLS $TOB_SEL $WSH_SEL $ECC_SEL $CF_SEL $HM_SEL $MP_SEL; do run cp -R "$CLAUDE_DIR/skills/$s" "$snap/skills/$s"; done
+  for s in ponytail production-readiness skill-scout reel-watch $ANT_SEL $AGENT_SKILLS_LIST $FP_SKILLS $TOB_SEL $WSH_SEL $ECC_SEL $CF_SEL $HM_SEL $MP_SEL; do run cp -R "$CLAUDE_DIR/skills/$s" "$snap/skills/$s"; done
   for c in $AGENT_COMMANDS $FP_COMMANDS; do run cp "$CLAUDE_DIR/commands/$c.md" "$snap/commands/$c.md"; done
   for a in "$src"/agents/*.md; do run cp "$CLAUDE_DIR/agents/$(basename "$a")" "$snap/agents/"; done
   for a in $FP_AGENTS; do run cp "$CLAUDE_DIR/agents/$a.md" "$snap/agents/"; done

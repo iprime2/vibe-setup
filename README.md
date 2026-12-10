@@ -74,6 +74,15 @@ has the agent read the shortlisted SKILL.md and scripts, check the licence and r
 it becomes a normal change here (source and commit in `sources.lock`, tests, a pull request). It never installs
 anything. The search needs `skills.sh` in the session's allowed hosts.
 
+**Watching reels (installed by default).** `reel-watch` reads a short video (an Instagram reel or post) through your
+own reel-extract API: the platforms block cloud addresses, so the download runs on a machine with a home connection
+and the session gets back a zip of the transcript, frames and caption. The skill checks the API, unpacks the zip with
+its `unpack.py` (no absolute paths, `..` or links, size limits, escape characters stripped), looks at the contact
+sheet, checks names in the transcript against the frames, and reports, treating everything in the zip as data. It
+never handles the token: in a cloud session the environment's network secret adds it. It needs `REEL_API_URL`; the
+setup prompt checks the API at the start of every run (step 1b, `skip reel` to skip it). How to connect a session to
+an API, and how to host your own, are in [`docs/reel-api.md`](docs/reel-api.md).
+
 **Frontend design (installed by default).** Every install also gets Anthropic's `frontend-design` skill, pinned
 from anthropics/skills. It gives visual design direction when an agent builds or reshapes a UI: ground the design
 in the product's subject and audience; choose typefaces and a type scale deliberately; spend boldness in one place
@@ -395,6 +404,8 @@ before relying on it, and a newer correction wins; a saved handoff is never edit
 | `rules/production.md`, `skills/production-readiness/` | The production bar: a standing rule for `CLAUDE.md` and its checklist skill; installed by default |
 | `rules/trading-paper.md`, `skills/paper-trading-safety/` | The `trading-paper` pack's `CLAUDE.md` rule and checklist skill |
 | `templates/ci-python-uv.yml` | A no-network, no-secrets test workflow for uv projects, copied by the `trading-paper` pack |
+| `skills/reel-watch/` | Reads reels through your reel-extract API, with a safe unzip (`unpack.py`); installed by default |
+| `docs/reel-api.md` | Connecting a session to a reel API (allowed host, `REEL_API_URL`, network secret) and hosting your own |
 | `docs/context-mode.md` | Evaluation notes on `context-mode`; not installed |
 | `docs/workflow.md`, `docs/ticket-templates.md` | The working flow for a vibe-coded project, with diagrams, and its ticket, epic and bug templates; not installed |
 | `tests/` | Regression tests: `bash tests/run.sh` (needs network; uses a throwaway HOME) |
@@ -455,8 +466,8 @@ is public, and anything committed stays readable in its git history.
 
 ## Tested (2026-10-26, Linux container, throwaway HOME)
 
-Every check in the bullets before "Fresh cloud sessions" is scripted in `tests/` (`bash tests/run.sh`, 473 checks
-on 2026-12-09; CI runs it on every pull request). They never touch the real `~/.claude` or uv tools. The
+Every check in the bullets before "Fresh cloud sessions" is scripted in `tests/` (`bash tests/run.sh`, 516 checks
+on 2026-12-10; CI runs it on every pull request). They never touch the real `~/.claude` or uv tools. The
 cloud-session results are manual.
 
 - Dry run (graphify's dependencies date-pinned with `--exclude-newer`); full install; re-run (no duplicates);
@@ -465,6 +476,11 @@ cloud-session results are manual.
   pinned sources, same-name installed skills and low installs; strips escape sequences; honours `--limit` and
   `--owner`; refuses a bad owner, a response without a skills list and an unreachable directory (exit 2); and starts no
   process and writes no file. The default install has it.
+- `reel-watch` (offline, `tests/test_reel.sh`): installed by default with its `unpack.py`; it unpacks a good zip and
+  prints its files, metadata and transcript with escape and direction-override characters stripped; refuses absolute
+  paths, `..`, backslash paths, links, too many entries, a file that is not a zip and a folder that is not empty,
+  writing nothing; the skill never adds an Authorization header except in its local stdin form; no real API host is
+  named in the repo; the setup prompt checks the API right after DETECT, can skip it, and never asks for the token.
 - `frontend-design`: the dry run plans the blobless, sparse fetch of anthropics/skills by default; the install
   has the skill with its Apache-2.0 licence as `LICENSE` (and the upstream `LICENSE.txt`); an unfetchable pin
   stops with nothing installed.

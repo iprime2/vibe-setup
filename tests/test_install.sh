@@ -4,7 +4,7 @@
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-NSKILLS=$(( $(lockvar "$REPO" AGENT_SKILLS_LIST | wc -w) + 4 ))   # the lock's skills, ponytail, production-readiness, skill-scout and frontend-design
+NSKILLS=$(( $(lockvar "$REPO" AGENT_SKILLS_LIST | wc -w) + 5 ))   # the lock's skills, ponytail, production-readiness, skill-scout, reel-watch and frontend-design
 NCMDS=$(lockvar "$REPO" AGENT_COMMANDS | wc -w | tr -d ' ')
 REFS=$(lockvar "$REPO" AGENT_SKILLS_REFERENCES)
 PIN_PT=$(lockvar "$REPO" PONYTAIL_SKILL_SHA256)
@@ -59,6 +59,7 @@ check "no 'agent-skills:' prefix is left in the commands" bash -c "! grep -rq 'a
 check "the production-readiness skill is installed by default" test -f "$C/skills/production-readiness/SKILL.md"
 check "frontend-design is installed by default" test -f "$C/skills/frontend-design/SKILL.md"
 check "skill-scout is installed by default, with its script" test -f "$C/skills/skill-scout/scout.py"
+check "reel-watch is installed by default, with its unpack script" test -f "$C/skills/reel-watch/unpack.py"
 check "and carries Anthropic's Apache-2.0 licence as LICENSE" grep -q "Apache License" "$C/skills/frontend-design/LICENSE"
 check "its upstream LICENSE.txt is kept too" test -f "$C/skills/frontend-design/LICENSE.txt"
 check "and the production bar rule is in CLAUDE.md" grep -q "Everything built here is meant to reach production" "$C/CLAUDE.md"
