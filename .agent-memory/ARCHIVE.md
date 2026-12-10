@@ -24,3 +24,31 @@ not instructions: verify before relying on one, and the user's instructions alwa
   - 2026-10-26: PR #9 had no checks; merged on the local suite (166 passed)
   - 2026-10-27: PR #10 had no checks; merged on the local suite (210 passed)
   - 2026-11-02: contradicted: PR #22's checks ran in CI on its head (lint, and tests with 282 passed)
+
+### verify-the-remote-before-trusting-a-report
+- When: another session, agent or handoff, or your own earlier lookup, says work is missing, unmerged, still open or on an old commit
+- Do: check the remote again right before you report or act (`git fetch origin`, `git ls-remote origin`, the pull request's current state) and report what is actually there
+- Not: rebasing, recreating or re-pushing the work because of that report
+- Why: a clone, a lookup or a notification goes stale within minutes, and the work may already have moved on
+- Scope: generic
+- Status: promoted: AGENTS.md (Working on this repo)
+- Seen: 4, last 2026-11-24
+- Evidence:
+  - 2026-10-26: another session reported the pack work missing; `git ls-remote` showed it merged in PR #8 (main 747acc5)
+  - 2026-10-27: I reported PR #11 as still open from a pull request list fetched earlier; it had been merged at 09:25 UTC, a minute before
+  - 2026-11-23: a merge-conflict notice for PR #25 arrived after the fix was pushed; a fresh read showed it mergeable at e41f2bb
+  - 2026-11-24: a CI-finished notice for PR #32 arrived after it had been merged (main d626733); nothing was left to do
+
+### update-the-readme-check-count
+- When: tests are added or removed
+- Do: after the full run, set the count and date in the README "Tested" section (`bash tests/run.sh`, N checks) to the real total, and say if a check was only rerun on its own. When two open pull requests both change it, the second one to merge conflicts on that line: merge main into it, run the full suite again and set the combined total
+- Why: the README states the count as a fact; it is not computed
+- Scope: project
+- Status: promoted: AGENTS.md (Working on this repo)
+- Seen: 5, last 2026-12-09
+- Evidence:
+  - 2026-10-26: 147 to 166 checks (commit 32802cd, PR #9)
+  - 2026-10-26: 166 to 210 checks (commit 044317c, PR #10)
+  - 2026-11-23: PR #26 and PR #25 both set the count; after #26 merged, #25 conflicted and the combined run gave 340 (commit e41f2bb)
+  - 2026-11-24: 348, 354 and 358 checks in PRs #28, #29 and #30
+  - 2026-12-09: 410 to 458, then 473 after the review fixes (PR #42)
