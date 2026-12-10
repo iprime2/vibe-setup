@@ -34,12 +34,13 @@ verify before relying on one, and the user's instructions always win.
 - Why: the README states the count as a fact; it is not computed
 - Scope: project
 - Status: confirmed
-- Seen: 4, last 2026-11-24
+- Seen: 5, last 2026-12-09
 - Evidence:
   - 2026-10-26: 147 to 166 checks (commit 32802cd, PR #9)
   - 2026-10-26: 166 to 210 checks (commit 044317c, PR #10)
   - 2026-11-23: PR #26 and PR #25 both set the count; after #26 merged, #25 conflicted and the combined run gave 340 (commit e41f2bb)
   - 2026-11-24: 348, 354 and 358 checks in PRs #28, #29 and #30
+  - 2026-12-09: 410 to 458, then 473 after the review fixes (PR #42)
 
 ### build-secret-shaped-test-values-at-run-time
 - When: a test needs a value shaped like a token, key or password
@@ -124,3 +125,46 @@ verify before relying on one, and the user's instructions always win.
 - Seen: 1, last 2026-12-06
 - Evidence:
   - 2026-12-06: "proceed and complete that task" did not cover merging #37 and #38; "merge #37 and #38" did
+
+### never-write-through-a-fixture-symlink
+- When: a test fixture links to a real program or file (for example `.venv/bin/python` pointing at the system python3) and the test later writes to that path
+- Do: delete the path first (`rm -f`) or write a fresh launcher script instead of a link, and compare the real file's hash before and after the run
+- Not: `printf ... >` or `cp` onto a path that may still be a symlink
+- Why: a write follows the link and replaces the real file; here it turned python3 into a script that ran itself, and the test hung
+- Scope: generic
+- Status: candidate
+- Seen: 1, last 2026-12-09
+- Evidence:
+  - 2026-12-09: a copied fixture's `.venv/bin/python` link overwrote /usr/local/bin/python3.13; rebuilt from libpython, fixture fixed (PR #42)
+
+### bring-loopback-up-in-a-fresh-network-namespace
+- When: tests run under `unshare --net` (or any new network namespace) to block the network
+- Do: bring `lo` up inside the namespace before dropping privileges (`ip link set lo up`, or an `SIOCSIFFLAGS` ioctl where `ip` is missing), and test a localhost connection
+- Why: a new namespace's loopback starts down, so binding works but connecting to 127.0.0.1 fails with "Network is unreachable"
+- Scope: generic
+- Status: candidate
+- Seen: 1, last 2026-12-09
+- Evidence:
+  - 2026-12-09: the reviewer reproduced errno 101 on localhost inside `unshare --net`; fixed in the CI template (PR #42)
+
+### pass-test-files-by-path-not-unittest-discovery
+- When: CI has to run every `test_*.py` in a project
+- Do: list the tracked files (`git ls-files ':(glob)**/test_*.py'`), pass them to the runner by path, and fail when the list is empty
+- Not: `python -m unittest discover`, which skips folders without `__init__.py`; with no tests it exits 5 on Python 3.12 and later, but 0 on older versions
+- Why: a test in `tests/` without `__init__.py` never ran, so CI could go green on nothing
+- Scope: generic
+- Status: candidate
+- Seen: 1, last 2026-12-09
+- Evidence:
+  - 2026-12-09: discovery ran 0 tests on a failing `tests/test_a.py`; by path it failed as it should (PR #42)
+
+### repo-settings-need-the-user
+- When: a task needs a GitHub repository's description, topics or other settings changed from a cloud session
+- Do: give the user the exact `gh repo edit` command or the settings page, then verify with `gh api repos/OWNER/REPO`
+- Not: retrying through another route after the proxy's refusal
+- Why: the session's GitHub proxy refuses repository-settings writes (HTTP 403) though pull request and content writes work
+- Scope: generic
+- Status: candidate
+- Seen: 1, last 2026-12-09
+- Evidence:
+  - 2026-12-09: PATCH of the description and PUT of topics returned 403; the user set both with `gh repo edit`, verified by `gh api`
