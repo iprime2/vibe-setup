@@ -123,7 +123,7 @@ need plugin-only features (`${CLAUDE_PLUGIN_ROOT}`, MCP servers, hooks) or conta
 
 `--pack NAME[,NAME]` (repeatable, or `--pack all`) adds optional packs defined in `packs.conf`. Without it,
 `bootstrap.sh` installs exactly the base toolkit above. Pack names are checked before anything is installed.
-`trading-paper` is opt-in: `--pack all` leaves it out, so name it to get it.
+`trading-paper` and `pm-lite` are opt-in: `--pack all` leaves them out, so name them to get them.
 
 | Pack | Written here | Third-party (pinned) |
 |---|---|---|
@@ -137,6 +137,7 @@ need plugin-only features (`${CLAUDE_PLUGIN_ROOT}`, MCP servers, hooks) or conta
 | `ops` | | wshobson `prometheus-configuration`, `postmortem-writing` |
 | `memory` | skill `agent-memory`; commands `/learn`, `/promote-lessons`, `/handoff`, `/pickup`, `/recall`, `/curate` (see "Memory and handoffs") | |
 | `pm` | skills `project-manager`, `github-api`; agents `junior-dev`, `mid-dev`, `senior-dev`, `lead-dev`, `qa-engineer`; command `/gated-review` (see "Project manager pack") | |
+| `pm-lite` | skill `pm-lite`; the same four builder agents (see "PM lite") | |
 | `product` | | Hermes `one-three-one-rule`, `spike`, `adversarial-ux-test`; Matt Pocock `grill-me`, `grilling`, `to-questionnaire` (see "Product pack") |
 | `trading-paper` | skill `paper-trading-safety`; rule `rules/trading-paper.md`; CI `templates/ci-python-uv.yml` (see "Paper trading pack"). Leaves out graphify and the production rule | |
 
@@ -182,6 +183,15 @@ bootstrap prints informational `WARN` lines for the items it names from them.
 Fill in the "Fill in for your project" sections (board ids, module owners, ask-first list, merge rule) in the
 project's own copy, never in this public repo.
 
+**PM lite.** `pm-lite` (opt-in) is the same idea without the paperwork: the session that talks with you plans the
+work, splits it into tasks, briefs one builder per task (`junior-dev` to `lead-dev`, picked by risk, with the skills
+to load), runs independent tasks in parallel worktrees, watches CI and merges only on your word. There are no
+tickets, no board and no merge gate: for a change that touches security, money, personal data, a schema or API, or
+CI, the PM offers `/tiered-review` (from `roles`), and it runs only if you say yes. The builders read the PM's brief
+as their ticket. Install `--pack roles,pm-lite` (add `memory` for `/handoff` and `/learn`); use `pm` or `pm-lite`
+in a project, not both. In the project's `AGENTS.md`, write the rule that lets a builder commit, push its task
+branch and open a PR, and the words of yours that trigger it.
+
 **Which review to run.** There is one merge gate; everything else is a check before or beside it.
 
 | Command | From | What it is | Merge gate? |
@@ -191,7 +201,7 @@ project's own copy, never in this public repo.
 | `/review` | Agent Skills (base) | Single-pass five-axis review | No |
 | `/code-review`, `/security-review` | Claude Code built-ins | Ad hoc checks of the current change | No |
 
-Without the `pm` pack there is no merge-gate command: merge on your own word (or your project's rule), after
+With `pm-lite`, `/tiered-review` is the optional light review the PM offers. Without the `pm` pack there is no merge-gate command: merge on your own word (or your project's rule), after
 whichever checks you ran.
 
 **Security audits.** The `security` pack adds Cloudflare's `security-audit` skill: a defensive, source-first audit
@@ -397,6 +407,7 @@ before relying on it, and a newer correction wins; a saved handoff is never edit
 | `packs.conf` | Which items each optional pack installs |
 | `agents/`, `commands/`, `skills/` | Role agents, `/tiered-review`, the memory commands and skills written here, installed only by packs |
 | `agents/{junior,mid,senior,lead}-dev.md`, `agents/qa-engineer.md`, `commands/gated-review.md`, `skills/project-manager/`, `skills/github-api/` | The `pm` pack: the four builders, the QA agent, the merge gate, and the project-manager and GitHub skills |
+| `skills/pm-lite/` | The `pm-lite` pack's light project-manager flow; it installs the same four builders |
 | `scripts/profile_save.sh` | Captures tailoring done in `./.claude` as a profile |
 | `scripts/*.py` | Two small helpers (fail-open hooks, marked `CLAUDE.md` blocks) |
 | `profiles/<name>/` | Saved tailoring for one product (created by `profile_save.sh`) |
@@ -466,7 +477,7 @@ is public, and anything committed stays readable in its git history.
 
 ## Tested (2026-10-26, Linux container, throwaway HOME)
 
-Every check in the bullets before "Fresh cloud sessions" is scripted in `tests/` (`bash tests/run.sh`, 516 checks
+Every check in the bullets before "Fresh cloud sessions" is scripted in `tests/` (`bash tests/run.sh`, 527 checks
 on 2026-12-10; CI runs it on every pull request). They never touch the real `~/.claude` or uv tools. The
 cloud-session results are manual.
 
@@ -544,9 +555,10 @@ cloud-session results are manual.
   approves, QAs or merges and never pushes to `main`; every agent's frontmatter has exactly its allowed keys; the
   four builders' Never and When blocked sections are identical; the owner's merge rule reads the same in the
   project-manager skill (sections 2, 6 and 11), `/gated-review` and `docs/workflow.md`; `PACK_pm` lists exactly
-  its eight items, no other pack installs a builder, and `--pack pm` installs exactly those eight; `qa-engineer` is
-  read-only and `/gated-review`'s default QA agent; `/gated-review` says it is the only merge gate and
-  `/tiered-review` says it is not one.
+  its eight items, no pack but `pm` and `pm-lite` installs a builder, and `--pack pm` installs exactly those eight;
+  `qa-engineer` is read-only and `/gated-review`'s default QA agent; `/gated-review` says it is the only merge gate
+  and `/tiered-review` says it is not one; `pm-lite` is opt-in, lists exactly its skill and the four builders, keeps
+  the review optional and merges only on the owner's word, and every builder reads the light flow's brief as its ticket.
 
 - Memory (offline): `check.py` accepts the skill's own lesson and handoff examples and changes no file; names
   each format problem (duplicate or malformed id, missing or empty field, bad status, scope or count, undated

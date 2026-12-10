@@ -13,6 +13,9 @@ Write, Bash, Grep and Glob. The project's `AGENTS.md` wins over this file; read 
 **Effort.** Your default is `medium`. A brief may set `low` for trivial work; it never sets more than `medium`
 for this level. Work that needs more goes back to the lead for a higher-level builder.
 
+**In the light PM flow** (no tickets or board) there is no issue: the ticket is the task in the PM's
+brief, the PR names that task instead of `Closes #N`, and wherever this file says "the lead", read "the PM".
+
 ## Your work
 
 - Docs and comments, renames, small configuration changes, and tests for code that already exists.

@@ -127,9 +127,19 @@ echo "== the pm pack (offline)"
 check "packs.conf lists the pm pack" has_word "$ALL_PACKS" pm
 pm_items="$(for it in $(packvar PACK_pm); do case "$it" in agent:*) echo "agents/${it#*:}.md" ;; command:*) echo "commands/${it#*:}.md" ;; *) echo "skills/${it#*:}" ;; esac; done | LC_ALL=C sort | xargs)"
 if [ "$pm_items" = "$PM_WANT" ]; then ok "PACK_pm lists exactly its eight items"; else bad "PACK_pm: [$pm_items], wanted [$PM_WANT]"; fi
-leak=""; for p in $EVERY_PACK; do [ "$p" = pm ] && continue; for it in $(items_of "$p"); do
+leak=""; for p in $EVERY_PACK; do case "$p" in pm|pm-lite) continue ;; esac; for it in $(items_of "$p"); do
   case "$it" in agent:*) has_word "$BUILDERS" "${it#*:}" && leak="$leak $p:$it" ;; esac; done; done
-if [ -z "$leak" ]; then ok "no other pack installs a builder"; else bad "builders outside the pm pack:$leak"; fi
+if [ -z "$leak" ]; then ok "no pack but pm and pm-lite installs a builder"; else bad "builders outside pm and pm-lite:$leak"; fi
+
+echo "== the pm-lite pack (offline)"
+check "pm-lite is an opt-in pack, so --pack all installs one PM flow" has_word "$OPT_IN" pm-lite
+lite_items="$(for it in $(packvar PACK_pm_lite); do case "$it" in agent:*) echo "agents/${it#*:}.md" ;; command:*) echo "commands/${it#*:}.md" ;; *) echo "skills/${it#*:}" ;; esac; done | LC_ALL=C sort | xargs)"
+LITE_WANT="agents/junior-dev.md agents/lead-dev.md agents/mid-dev.md agents/senior-dev.md skills/pm-lite"
+if [ "$lite_items" = "$LITE_WANT" ]; then ok "PACK_pm_lite lists exactly pm-lite and the four builders"; else bad "PACK_pm_lite: [$lite_items], wanted [$LITE_WANT]"; fi
+check "pm-lite has matching frontmatter" test "$(fm "$REPO/skills/pm-lite/SKILL.md" name)" = pm-lite
+check "pm-lite merges only on the owner's word" body_has "$REPO/skills/pm-lite/SKILL.md" "**Merge** only on the owner's word in the session"
+check "pm-lite keeps the review optional" body_has "$REPO/skills/pm-lite/SKILL.md" "**No review gate.**"
+for n in $BUILDERS; do check "$n: reads a light-flow brief as its ticket" body_has "$REPO/agents/$n.md" "**In the light PM flow**"; done
 
 echo "== flags and validation"
 mkdir -p "$W/c0"; cd "$W/c0" || exit 2
