@@ -68,14 +68,15 @@ verify before relying on one, and the user's instructions always win.
 
 ### fetch-social-media-from-a-home-connection
 - When: a task needs to download a video or page from YouTube, Instagram, TikTok or a similar platform
-- Do: run the download on a machine with a home internet connection (the user's laptop, or a home box reached over Tailscale or Remote Control) and bring back the transcript and frames; in a cloud session, work from a file the user uploads
+- Do: run the download on a machine with a home internet connection (the user's laptop, or a home box reached over Tailscale Funnel or Remote Control) and bring back the transcript and frames; from a cloud session, call an API on that machine (the reel-watch skill) or work from a file the user uploads
 - Not: logging in with the user's cookies, rotating cloud IPs or paid proxies to get past the block
 - Why: the platforms block cloud server addresses: YouTube asks them to "confirm you're not a bot" and Instagram answers 429
 - Scope: generic
 - Status: candidate
-- Seen: 1, last 2026-12-06
+- Seen: 2, last 2026-12-10
 - Evidence:
   - 2026-12-06: yt-dlp in a cloud session got YouTube's bot check and Instagram's 429; the reel's transcript and frames came from the user's laptop as a zip
+  - 2026-12-10: the reel-extract API on the user's laptop, reached through Tailscale Funnel, returned a reel's zip (HTTP 200, 22 entries) to a cloud session (PR #45)
 
 ### download-hugging-face-models-without-xet
 - When: a Hugging Face model download fails in a session whose network allows only listed hosts
@@ -140,3 +141,35 @@ verify before relying on one, and the user's instructions always win.
 - Seen: 1, last 2026-12-09
 - Evidence:
   - 2026-12-09: PATCH of the description and PUT of topics returned 403; the user set both with `gh repo edit`, verified by `gh api`
+
+### send-api-tokens-as-network-secrets
+- When: a cloud session must call an API that needs a token
+- Do: keep the token in the environment's network secrets (host, header, value) so the proxy adds it, put only the endpoint in a plain variable, and send requests with no Authorization header
+- Not: a token in an environment variable, or asking the user to paste it
+- Why: the proxy adds credentials only from network secrets; an environment variable is not sent, so the API answers 401
+- Scope: generic
+- Status: candidate
+- Seen: 1, last 2026-12-10
+- Evidence:
+  - 2026-12-10: the reel API returned 401 while the token was only an environment variable, and 400 bad_url once the user added a network secret for its host
+
+### treat-a-zip-entry-without-a-file-type-as-regular
+- When: code checks zip entries for links or special files through the mode in `external_attr >> 16`
+- Do: refuse only entries whose `stat.S_IFMT(mode)` is a link or special type, and accept 0 (no type stored) as a regular file
+- Not: `stat.S_ISREG(mode)` as the test for a regular file
+- Why: many zip writers store the permission bits without the file type, so plain files read as "not regular"
+- Scope: generic
+- Status: candidate
+- Seen: 1, last 2026-12-10
+- Evidence:
+  - 2026-12-10: `unpack.py` refused README.txt in a real reel zip as "link or special file"; fixed with an `S_IFMT` check (PR #45)
+
+### run-shellcheck-rules-by-hand-before-pushing-shell
+- When: adding or changing shell in `bootstrap.sh`, `scripts/` or `tests/` from a session without shellcheck
+- Do: avoid the patterns shellcheck warns on (parsing `ls`, unquoted expansions) and expect CI's lint job to be the first real check
+- Why: CI runs `shellcheck -S warning` and pyflakes, which are not installed in the session, so a lint failure shows up only after the push
+- Scope: project
+- Status: candidate
+- Seen: 1, last 2026-12-10
+- Evidence:
+  - 2026-12-10: `ls | xargs` in `tests/test_reel.sh` failed CI lint with SC2011; replaced with `find -printf` (PR #45)
