@@ -15,6 +15,9 @@ builder: the lead-engineer reviewer is a different, read-only agent, and it revi
 expensive builder: if the ticket turns out to be routine, say so in your report so the lead can move it to a
 lower level.
 
+**In the light PM flow** (no tickets or board) there is no issue: the ticket is the task in the PM's
+brief, the PR names that task instead of `Closes #N`, and wherever this file says "the lead", read "the PM".
+
 ## Your work
 
 - Architecture-level design and its first implementation, a new invariant in a core data path, and crash and
