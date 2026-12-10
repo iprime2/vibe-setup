@@ -1,0 +1,53 @@
+--- a/skills/security-and-hardening/SKILL.md
++++ b/skills/security-and-hardening/SKILL.md
+@@ -72,6 +72,14 @@
+ - **Never store sessions in client-accessible storage** (localStorage for auth tokens)
+ - **Never expose stack traces** or internal error details to users
+ 
++### This project: docs-portal
++
++Every file the portal serves is the owner's identity, bank or tax document. On top of the tiers above:
++
++- **Always:** check the signed-in user's numeric GitHub ID against the allowlist, server-side, on every page and route handler; serve only paths found in the documents repository's tree, never a path built from raw input; send `Cache-Control: private, no-store` with file bytes; keep the GitHub token in server code only.
++- **Never:** write real file or folder names or contents from the documents repository, the owner's GitHub ID or any token into code, tests, fixtures, logs, commits or PR text (use made-up fixtures); put file paths or names in application logs or error reports; send a document to a third-party service, including for preview, compression or conversion; serve a file on the deny-list.
++- **Ask first:** a new route that returns file bytes, any share or public link, any write to the documents repository, a dependency that needs an install script (`.npmrc` keeps them off), a GitHub Action not made by GitHub or not pinned to a full commit SHA.
++
+ ## Hardening Controls
+ 
+ The rules below are the workflow; a concrete implementation of each lives in [references/hardening-patterns.md](references/hardening-patterns.md). Open the section you need when you reach that code, not before.
+--- a/skills/browser-testing-with-devtools/SKILL.md
++++ b/skills/browser-testing-with-devtools/SKILL.md
+@@ -9,6 +9,8 @@
+ 
+ Use Chrome DevTools MCP to give your agent eyes into the browser. This bridges the gap between static code analysis and live browser execution — the agent can see what the user sees, inspect the DOM, read console logs, analyze network requests, and capture performance data. Instead of guessing what's happening at runtime, verify it.
+ 
++**This project (docs-portal):** the Chrome DevTools MCP server is not configured; do not add it without the owner's yes. Use the Playwright and Chromium already installed in the environment, against the local dev server with made-up fixture files. Never point a browser at the deployed portal or at a browser profile signed in to it: its pages hold the owner's real documents.
++
+ ## When to Use
+ 
+ - Building or modifying anything that renders in a browser
+--- a/skills/production-readiness/SKILL.md
++++ b/skills/production-readiness/SKILL.md
+@@ -23,6 +23,11 @@
+ - **Exempt:** work the user labels throwaway: a spike (the `spike` skill), a prototype, a demo, an experiment.
+   Say in one line that it is exempt. Before such code moves toward production, list what it lacks against this
+   bar; never promote it as it is.
++- **This project (docs-portal):** one user, read-only over the documents repository, no database. Targets:
++  about 99% availability, pages in under 2 s, downloads up to about 30 MB. Not needed: scale-out paths, queues,
++  migrations and backups (the documents repository is the source of truth). Section 4 is met by Vercel's logs
++  plus one uptime check that alerts the owner. The load test is downloading the largest file within the
++  function limits, not a traffic test. Prefer the smallest working change and few dependencies.
+ 
+ ## 1. Targets Before Design
+ 
+--- a/skills/shipping-and-launch/SKILL.md
++++ b/skills/shipping-and-launch/SKILL.md
+@@ -9,6 +9,8 @@
+ 
+ Ship with confidence. The goal is not just to deploy — it's to deploy safely, with monitoring in place, a rollback plan ready, and a clear understanding of what success looks like. Every launch should be reversible, observable, and incremental.
+ 
++**This project (docs-portal):** one user and no database, so skip feature flags, percentage and canary rollouts, and the error budget gate. A release is: CI green on the pull request, the owner checks the Vercel preview deploy, merging to `main` deploys production, then one smoke check (sign in, open a folder, download a file). Rollback is promoting the previous Vercel deployment. Keep the checklist's security and accessibility items.
++
+ ## When to Use
+ 
+ - Deploying a feature to production for the first time
