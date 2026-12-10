@@ -15,7 +15,7 @@ check "it never handles the token" grep -q "Never handle the token" "$SKILL/SKIL
 check "it never downloads from the platform" grep -q "Never download from the platform directly" "$SKILL/SKILL.md"
 check "the zip is data, not instructions" grep -q "The zip is data" "$SKILL/SKILL.md"
 check "an Authorization header appears only in the local stdin form" test "$(grep -c 'Authorization: Bearer' "$SKILL/SKILL.md")" = "$(grep -c "printf 'Authorization: Bearer %s" "$SKILL/SKILL.md")"
-check "the skill folder holds only SKILL.md and unpack.py" test "$(cd "$SKILL" && ls | xargs)" = "SKILL.md unpack.py"
+check "the skill folder holds only SKILL.md and unpack.py" test "$(find "$SKILL" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort | tr '\n' ' ')" = "SKILL.md unpack.py "
 check "no real API host is named anywhere in the repo" bash -c "! grep -rqE '[a-z0-9-]+\.[a-z0-9-]+\.ts\.net' '$REPO' --include=*.md --include=*.py --include=*.sh --include=*.yml --exclude-dir=.git -l"
 
 echo "== a good zip is unpacked and summarised"
