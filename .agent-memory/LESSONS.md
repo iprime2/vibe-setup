@@ -68,7 +68,7 @@ verify before relying on one, and the user's instructions always win.
 
 ### fetch-social-media-from-a-home-connection
 - When: a task needs to download a video or page from YouTube, Instagram, TikTok or a similar platform
-- Do: run the download on a machine with a home internet connection (the user's laptop, or a home box reached over Tailscale Funnel or Remote Control) and bring back the transcript and frames; from a cloud session, call an API on that machine (the reel-watch skill) or work from a file the user uploads
+- Do: run the download on a machine with a home connection and bring back the transcript and frames; from a cloud session, call an API on that machine (the reel-watch skill) or work from a file the user uploads
 - Not: logging in with the user's cookies, rotating cloud IPs or paid proxies to get past the block
 - Why: the platforms block cloud server addresses: YouTube asks them to "confirm you're not a bot" and Instagram answers 429
 - Scope: generic
