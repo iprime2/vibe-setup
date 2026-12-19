@@ -174,5 +174,15 @@ echo "  changed or new files: $(cd "$STAGE/overrides" && find . -type f | wc -l 
 echo "  removed entries:      $(wc -l < "$STAGE/remove.txt" | tr -d ' ')"
 echo "  third-party copies:   $(wc -l < "$STAGE/notice-rows" | tr -d ' ')$([ -s "$STAGE/notice-rows" ] && echo " (see NOTICE.md)")"
 [ "$kept_own" -eq 0 ] || echo "  left out:             $kept_own file(s) of the project's own items (.claude/.vibe-setup/own)"
+# Whole items that are new (not in the snapshot) may be the project's own, added after the first install.
+new_items=""
+for d in skills commands agents; do
+  [ -d "$STAGE/overrides/$d" ] || continue
+  for i in "$STAGE/overrides/$d"/*; do
+    [ -e "$i" ] || continue
+    [ -e "$SNAP/$d/$(basename "$i")" ] || new_items="$new_items $d/$(basename "$i")"
+  done
+done
+[ -z "$new_items" ] || echo "  new items:           $new_items (not in the snapshot: if one is the project's own, not tailoring, list it in .claude/.vibe-setup/own and save again)"
 echo "  review: $OUT/CHANGES.diff"
 [ -f "$OUT/PROJECT.md" ] || echo "  note: $OUT/PROJECT.md does not exist yet; write the confirmed project summary there."

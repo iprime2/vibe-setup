@@ -64,9 +64,13 @@ old = target.read_text(encoding="utf-8") if target.exists() else ""
 
 if remove is not None:
     _, _, mine = block_re(f":{remove}")
-    text = mine.sub("", old)
+    text = old
+    m = mine.search(text)
+    while m:  # close the gap where the block was, one blank line at most; the rest of the file is kept byte for byte
+        before, after = text[:m.start()].rstrip("\n"), text[m.end():].lstrip("\n")
+        text = before + ("\n\n" if before and after else "\n" if before else "") + after
+        m = mine.search(text)
     if text != old:
-        text = re.sub(r"\n{3,}", "\n\n", text)
         target.write_text(text, encoding="utf-8")
         print(f"{target}: block:{remove} removed")
     else:

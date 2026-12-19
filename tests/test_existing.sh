@@ -33,6 +33,10 @@ check "and keeps the other block and the file's own text" bash -c "grep -q 'begi
 before="$(cksum < "$W/ab/root.md")"
 capture python3 -I -B "$AB" --remove profile:none "$W/ab/root.md"
 check "--remove of a block that is not there changes nothing" test "$before" = "$(cksum < "$W/ab/root.md")"
+printf '# Team\n\n```\na\n\n\n\nb\n```\n\n\n<!-- vibe-setup:begin:agents-md -->\n@../AGENTS.md\n<!-- vibe-setup:end:agents-md -->\n\nTail.\n' > "$W/ab/code.md"
+printf '# Team\n\n```\na\n\n\n\nb\n```\n\nTail.\n' > "$W/ab/code.want"
+python3 -I -B "$AB" --remove agents-md "$W/ab/code.md" >/dev/null
+check "--remove closes only the gap the block leaves (blank lines in the file's own code block are kept)" cmp -s "$W/ab/code.md" "$W/ab/code.want"
 
 echo "== preflight: a first install into a project with its own setup"
 P="$W/e1"; C="$P/.claude"
@@ -58,6 +62,19 @@ expect_rc "a profile that would delete an own item stops" 1
 expect_out "and names it" "STOP: skills/team-deploy is the project's own and the profile's remove.txt would delete it"
 pre "$C" project
 expect_rc "with nothing clashing it passes" 0
+mkdir -p "$W/prof1/overrides/skills/team-deploy"; echo theirs > "$W/prof1/overrides/skills/team-deploy/SKILL.md"
+{ cat "$W/writes"; echo skills/team-deploy/SKILL.md; } > "$W/writes-prof"
+pre "$C" project --writes "$W/writes-prof" --profile-dir "$W/prof1"
+expect_rc "on a first install, a profile item named like an own skill stops (it would merge into it)" 1
+expect_out "and names it" "STOP: skills/team-deploy is the project's own"
+mkdir -p "$C/.vibe-setup"; printf 'skills/ponytail\n' > "$C/.vibe-setup/installed"
+pre "$C" project --writes "$W/writes-prof" --profile-dir "$W/prof1"
+expect_rc "on a re-run the profile's items are vibe-setup's to replace" 0
+printf '\377\376\n' > "$C/.vibe-setup/own"
+pre "$C" project
+expect_rc "a check that cannot run exits 2, not 1 (not taken for a STOP)" 2
+expect_out "and says it failed" "preflight.py failed: UnicodeDecodeError"
+rm -rf "$C/.vibe-setup"
 
 echo "== preflight: what vibe-setup installed before is its own to replace"
 mkdir -p "$C/.vibe-setup"; printf '# list\nskills/ponytail\n' > "$C/.vibe-setup/installed"
@@ -82,6 +99,15 @@ mkdir -p "$W/u1/.claude"; ln -s "$W/shared-skills" "$W/u1/.claude/skills"
 pre "$W/u1/.claude" user
 expect_rc "at user scope a linked folder is only a warning" 0
 expect_out "a WARN names it" "WARN: .*skills is a symlink"
+mkdir -p "$W/u5/.claude/commands" "$W/u5/.claude/.vibe-setup" "$W/dotfiles"; echo mine > "$W/dotfiles/review.md"
+ln -s "$W/dotfiles/review.md" "$W/u5/.claude/commands/review.md"; printf 'commands/review.md\n' > "$W/u5/.claude/.vibe-setup/installed"
+pre "$W/u5/.claude" user
+expect_rc "at user scope a linked file of vibe-setup's (a dotfile manager) is only a warning" 0
+expect_out "a WARN names it" "WARN: .*commands/review.md is a symlink to .*dotfiles/review.md"
+mkdir -p "$W/e6/.claude/commands" "$W/e6/.claude/.vibe-setup"; ln -s "$W/dotfiles/review.md" "$W/e6/.claude/commands/review.md"
+printf 'commands/review.md\n' > "$W/e6/.claude/.vibe-setup/installed"
+pre "$W/e6/.claude" project
+expect_rc "at project scope the same link stops" 1
 mkdir -p "$W/e3/.claude"; printf '# Team\n' > "$W/e3/CLAUDE.md"; ln -s ../CLAUDE.md "$W/e3/.claude/CLAUDE.md"
 pre "$W/e3/.claude" project
 expect_rc "a .claude/CLAUDE.md linked to the root CLAUDE.md stops" 1
@@ -118,7 +144,10 @@ case_dec "AGENTS.md only: import it" "printf 'rules\n' > AGENTS.md" 11
 case_dec "the project's own CLAUDE.md, no import: unchanged" "printf 'rules\n' > AGENTS.md; printf '# Team\n' > CLAUDE.md" 00
 case_dec "the project's CLAUDE.md imports it: read once, no second import" "printf 'rules\n' > AGENTS.md; printf '# Team\n@AGENTS.md\n' > CLAUDE.md" 01
 case_dec "only graphify's section in CLAUDE.md: still import it" "printf 'rules\n' > AGENTS.md; printf '## graphify\nUse the graph.\n' > CLAUDE.md" 11
-case_dec "CLAUDE.local.md exists: unchanged" "printf 'rules\n' > AGENTS.md; printf 'mine\n' > CLAUDE.local.md" 00
+case_dec "CLAUDE.local.md is one person's file, not the project's choice: still import it" "printf 'rules\n' > AGENTS.md; printf 'mine\n' > CLAUDE.local.md" 11
+case_dec "an @AGENTS.md inside a code block is not an import" "printf 'rules\n' > AGENTS.md; printf '# Team\n\x60\x60\x60\n@AGENTS.md\n\x60\x60\x60\nSee \x60@AGENTS.md\x60.\n' > CLAUDE.md" 00
+case_dec "@AGENTS.md in .claude/CLAUDE.md means .claude/AGENTS.md, not the project's" "printf 'rules\n' > AGENTS.md; printf '@AGENTS.md\n' > .claude/CLAUDE.md" 00
+case_dec "@./AGENTS.md in the root CLAUDE.md imports it" "printf 'rules\n' > AGENTS.md; printf '# Team\n@./AGENTS.md\n' > CLAUDE.md" 01
 case_dec "an earlier run's import is kept" "printf 'rules\n' > AGENTS.md; printf '# Team\n' > CLAUDE.md; printf '<!-- vibe-setup:begin:agents-md -->\n@../AGENTS.md\n<!-- vibe-setup:end:agents-md -->\n' > .claude/CLAUDE.md" 11
 case_dec "no AGENTS.md: nothing to import" "printf '# Team\n' > CLAUDE.md" 00
 d="$W/md-dup"; mkdir -p "$d/.claude"; printf '# Team\n<!-- vibe-setup:begin:production -->\nx\n<!-- vibe-setup:end:production -->\n' > "$d/CLAUDE.md"
@@ -128,6 +157,24 @@ expect_out "graphify's change to the root CLAUDE.md is named" "note: graphify ad
 d="$W/md-big"; mkdir -p "$d/.claude"; python3 -I -c "print('x' * 41000)" > "$d/CLAUDE.md"
 pre "$d/.claude" project
 expect_out "a very long instruction file is reported" "WARN: CLAUDE.md has 41001 characters"
+
+echo "== preflight: a package inside a monorepo"
+M="$W/mono"; mkdir -p "$M/pkg/.claude"; git -C "$M" init -q
+printf '# Repo rules\n' > "$M/CLAUDE.md"; printf 'pkg rules\n' > "$M/pkg/AGENTS.md"
+pre "$M/pkg/.claude" project --graphify
+if [ "$RC" -eq 0 ] && [ "$(dec AGENTS_IMPORT)$(dec AGENTS_READ)" = 00 ]; then ok "a CLAUDE.md in a folder above already turns AGENTS.md off: unchanged (decisions 00)"; else bad "rc=$RC, decisions $(tr '\n' ' ' < "$W/dec")"; fi
+expect_out "and the note names that file" "note: AGENTS.md is not read by Claude Code here (.*mono/CLAUDE.md does not import it)"
+M2="$W/mono2"; mkdir -p "$M2/pkg/.claude"; git -C "$M2" init -q; printf 'repo rules\n' > "$M2/AGENTS.md"
+pre "$M2/pkg/.claude" project --graphify
+expect_out "an AGENTS.md above that the install would turn off is warned about, with the line to keep it" "WARN: .*mono2/AGENTS.md is read by Claude Code here only while .*add the line @\.\./\.\./AGENTS\.md"
+printf '@../../AGENTS.md\n' > "$M2/pkg/.claude/CLAUDE.md"
+pre "$M2/pkg/.claude" project --graphify
+if grep -q "mono2/AGENTS.md is read by" <<<"$OUT"; then bad "still warned once imported"; else ok "once .claude/CLAUDE.md imports it, no warning"; fi
+
+echo "== preflight: a dry run cannot check Agent Skills' agents"
+mkdir -p "$W/e7/.claude/agents"; echo own > "$W/e7/.claude/agents/team-bot.md"
+pre "$W/e7/.claude" project --agents-unchecked
+expect_out "it says which own agents it could not check" "WARN: a dry run does not fetch Agent Skills, so its agents are not checked against these of the project's own: agents/team-bot.md"
 
 echo "== preflight at user scope"
 U="$W/u2/.claude"; mkdir -p "$U/skills/debugging-and-error-recovery"; echo mine > "$U/skills/debugging-and-error-recovery/SKILL.md"
@@ -158,6 +205,7 @@ expect_rc "a save with tailoring and own items exits 0" 0
 check "it keeps the tailoring" test -f "$R/profiles/mixed/overrides/skills/tailored/SKILL.md"
 check "and leaves the own items out" bash -c "[ ! -e '$R/profiles/mixed/overrides/skills/team-deploy' ] && [ ! -e '$R/profiles/mixed/overrides/commands' ]"
 expect_out "and says so" "left out: *2 file(s) of the project's own items"
+expect_out "and lists new whole items, which may be the project's own" "new items: *skills/tailored (not in the snapshot"
 
 echo "== install: a project with its own setup"
 P="$W/old"; C="$P/.claude"
@@ -172,6 +220,7 @@ before="$(tree_sum "$P")"
 capture bash "$REPO/bootstrap.sh" --scope project --dry-run
 expect_rc "the dry run stops on the clashing own skill" 1
 expect_out "and names it" "STOP: skills/debugging-and-error-recovery is the project's own"
+expect_out "and names the own agent it could not check" "WARN: a dry run does not fetch Agent Skills.*agents/team-bot.md"
 capture bash "$REPO/bootstrap.sh" --scope project
 expect_rc "so does the install" 1
 check "and nothing in the project changed" test "$before" = "$(tree_sum "$P")"

@@ -364,9 +364,24 @@ pf=(python3 -I "$HERE/scripts/preflight.py" --claude-dir "$CLAUDE_DIR" --scope "
 if [ -n "$PROFILE" ]; then pf+=(--profile-dir "$pdir"); fi
 has "$EXCLUDE" graphify || pf+=(--graphify)
 if [ "$FORCE" = 1 ]; then pf+=(--force); fi
-"${pf[@]}" || die "the setup already in $CLAUDE_DIR would be overwritten or written through (listed above); nothing was installed"
+if [ "$DRY" = 1 ]; then pf+=(--agents-unchecked); fi
+pf_rc=0; "${pf[@]}" || pf_rc=$?
+if [ "$pf_rc" = 1 ]; then
+  die "the setup already in $CLAUDE_DIR would be overwritten or written through (listed above); nothing was installed"
+elif [ "$pf_rc" != 0 ]; then
+  die "scripts/preflight.py could not check $CLAUDE_DIR (exit $pf_rc, error above; it needs Python 3.9 or newer); nothing was installed"
+fi
 AGENTS_IMPORT="$(sed -n 's/^AGENTS_IMPORT=\([01]\)$/\1/p' "$tmp/decisions")"
 AGENTS_READ="$(sed -n 's/^AGENTS_READ=\([01]\)$/\1/p' "$tmp/decisions")"
+# Record what this run is about to install before copying anything, so a retry after a failed first install
+# still knows those items are vibe-setup's (the list is pruned to what exists at the end of the run).
+if [ "$DRY" != 1 ]; then
+  mkdir -p "$CLAUDE_DIR/.vibe-setup"
+  mf="$CLAUDE_DIR/.vibe-setup/installed"
+  { echo "# Items vibe-setup installed here (bootstrap.sh keeps this list). Anything else is your own: a run never replaces it without --force."
+    { if [ -f "$mf" ]; then sed '/^#/d' "$mf"; fi; cat "$tmp/writes"; } | sort -u | sed '/^$/d'; } > "$tmp/planned"
+  cp "$tmp/planned" "$mf"
+fi
 
 if has "$EXCLUDE" graphify; then
   echo "== graphify: left out (a selected pack excludes it)"
