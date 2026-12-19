@@ -22,7 +22,6 @@ install). Exit 1 when there is a STOP line, 0 otherwise.
 """
 import argparse
 import json
-import os
 import pathlib
 import re
 import subprocess
