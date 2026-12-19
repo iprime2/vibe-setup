@@ -409,9 +409,12 @@ before relying on it, and a newer correction wins; a saved handoff is never edit
 | `agents/{junior,mid,senior,lead}-dev.md`, `agents/qa-engineer.md`, `commands/gated-review.md`, `skills/project-manager/`, `skills/github-api/` | The `pm` pack: the four builders, the QA agent, the merge gate, and the project-manager and GitHub skills |
 | `skills/pm-lite/` | The `pm-lite` pack's light project-manager flow; it installs the same four builders |
 | `scripts/profile_save.sh` | Captures tailoring done in `./.claude` as a profile |
-| `scripts/*.py` | Two small helpers (fail-open hooks, marked `CLAUDE.md` blocks) |
+| `scripts/preflight.py` | Read-only check of the setup already in `.claude/` before anything is installed (see "Installing into an existing setup") |
+| `scripts/tailoring_drift.py` | Lists tailoring no profile holds; used by `bootstrap.sh` and `session-start.sh` |
+| `scripts/append_block.py`, `scripts/failopen_hooks.py` | Marked `CLAUDE.md` blocks (never written through a symlink), fail-open hooks |
 | `profiles/<name>/` | Saved tailoring for one product (created by `profile_save.sh`) |
 | `rules/CLAUDE.md` | My standing rules for agents; installed only with `--with-rules` |
+| `rules/agents-md-import.md` | The `@../AGENTS.md` import added to `.claude/CLAUDE.md` when only that keeps Claude Code reading the project's `AGENTS.md` |
 | `rules/production.md`, `skills/production-readiness/` | The production bar: a standing rule for `CLAUDE.md` and its checklist skill; installed by default |
 | `rules/trading-paper.md`, `skills/paper-trading-safety/` | The `trading-paper` pack's `CLAUDE.md` rule and checklist skill |
 | `templates/ci-python-uv.yml` | A no-network, no-secrets test workflow for uv projects, copied by the `trading-paper` pack |
@@ -428,8 +431,9 @@ before relying on it, and a newer correction wins; a saved handoff is never edit
 
 - **user** (default): everything goes to `~/.claude`. Project repos stay clean, and it applies to every repo
   on that machine. Graphify gets its skill and a `CLAUDE.md` section here, but no hooks.
-- **project**: everything goes to `./.claude` of the working directory, plus a `CLAUDE.md` there, with
-  graphify's hooks. Commit `.claude/` when agents work in ephemeral cloud containers, so every session gets
+- **project**: everything goes to `./.claude` of the working directory, plus `./.claude/CLAUDE.md`, with
+  graphify's hooks. graphify also adds a `## graphify` section to the root `./CLAUDE.md`, creating that file if
+  there is none; vibe-setup itself writes only `./.claude/CLAUDE.md` (and `./AGENTS.md` for a profile). Commit `.claude/` when agents work in ephemeral cloud containers, so every session gets
 the same toolkit (start those sessions with `session-start.sh`); otherwise keep it untracked.
 
 Project scope also keeps a pristine copy of what it installed in `.claude/.vibe-setup/pristine/`, so any
@@ -450,6 +454,61 @@ vibe-setup clone are not captured.
 `.gitignore`, and builds the graph from code only (AST) with a stripped environment, so no API key can be used.
 It also creates an untracked `.gitattributes` for graphify's merge driver. Nothing is committed.
 
+## Installing into an existing setup
+
+A project, or `~/.claude`, often has a setup of its own already: skills, commands, agents, a `settings.json` with
+hooks, a root `CLAUDE.md`, an `AGENTS.md`. Claude Code reads every `CLAUDE.md` it finds and joins them (it never
+picks one), from the working directory and every folder above it, and it reads `AGENTS.md` on its own only while
+there is no `CLAUDE.md` there at all, `.claude/CLAUDE.md` and `CLAUDE.local.md` included. So before installing
+anything, even in a dry run, `bootstrap.sh` runs `scripts/preflight.py`, which changes nothing and prints `STOP`,
+`WARN` and `note` lines. If the check itself fails (it needs Python 3.9 or newer), it exits 2 and the install stops
+with its own message, never mistaken for a `STOP`.
+
+- **Same-named items.** A skill, command, agent or reference file of the project's own (or yours, at user scope)
+  with the same name as one this run installs would be replaced: `STOP`, naming it. Rename yours, or re-run with
+  `--force` to replace it. So does a profile's `remove.txt` that would delete one, and, on a first install, a
+  profile item with the same name (copying it would merge into the project's folder). Every other item of the
+  project's own is kept and listed. vibe-setup's own items are told apart by `.claude/.vibe-setup/installed`, which
+  every run writes before it copies anything and prunes at the end, so a retry after a failed install still knows
+  them; an install from before that list is recognised by its snapshot (project) or its `ponytail` and
+  `production-readiness` skills (user). A dry run does not fetch Agent Skills, so it cannot check its agents: it
+  names the project's own agents it could not check (`WARN`), and the install checks them before copying anything.
+- **The project's own items are not tailoring.** The first project install records the ones it found in
+  `.claude/.vibe-setup/own`. The drift check (re-runs and `session-start.sh`) and `profile_save.sh` leave the
+  items listed there out, so they never stop a re-run and never get copied into a profile in this public repo. One
+  added later is not in the list until you add a line for it (`skills/NAME`, `commands/NAME.md`,
+  `agents/NAME.md`); until then it reads as tailoring, and `profile_save.sh` lists every new whole item it saves
+  ("new items") so you can tell.
+- **Symlinks.** A symlinked `.claude`, `skills`, `commands`, `agents`, `references`, `.vibe-setup`, `CLAUDE.md` or
+  `settings.json`, or an installed item that is a link, would make the install write into the file it points to
+  (or, for a skill folder, replace the link): `STOP` at project scope (`--force` goes ahead with a `WARN`), `WARN`
+  at user scope, where dotfile managers link `~/.claude` and files in it on purpose. A link that is one of your own
+  items, not vibe-setup's, still stops as a same-named item. `append_block.py` refuses to write a block through a link unless told to. A root
+  `CLAUDE.md` that links outside the project stops the install when graphify is installed, since graphify writes
+  its section through the link.
+- **`settings.json`.** graphify merges its hooks into it and keeps every other key, but gives up on a file it
+  cannot read as JSON, or whose `hooks` or `PreToolUse` has the wrong shape: `STOP`, which `--force` does not
+  override. Fix the file first.
+- **Instruction files.** Each of `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md` is listed with
+  its size (`WARN` above 40,000 characters, where Claude Code warns too). vibe-setup blocks copied into the root
+  `CLAUDE.md` are reported, because they would load twice.
+- **`AGENTS.md`.** When the project has an `AGENTS.md` and no instructions of its own in a `CLAUDE.md`, here or in a
+  folder above up to the git repository's root (graphify's section and vibe-setup's blocks do not count, and a
+  `CLAUDE.local.md` is one person's file, not the project's choice), installing `.claude/CLAUDE.md` would make
+  Claude Code stop reading it. So `.claude/CLAUDE.md` gets an `agents-md` block that imports it (`@../AGENTS.md`).
+  The block is dropped again once the project's own `CLAUDE.md` imports `AGENTS.md` itself, links to it, or
+  `AGENTS.md` is gone. An import counts only outside code blocks and code spans, with its path read from the file
+  that holds it (`@AGENTS.md` in `.claude/CLAUDE.md` means `.claude/AGENTS.md`). A project whose `CLAUDE.md` (or one
+  above it) does not import `AGENTS.md` has chosen that; nothing is added. An `AGENTS.md` in a folder above, which
+  the new `.claude/CLAUDE.md` would turn off in sessions started here, gets a `WARN` with the line that keeps it.
+- **A profile's `PROJECT.md`** goes into `AGENTS.md` only when Claude Code reads `AGENTS.md` there (through the
+  import or the project's own), so it loads once; otherwise into both files, as before. A symlinked `AGENTS.md` is
+  never written: the profile goes into `.claude/CLAUDE.md` only, with a `WARN`.
+
+Contradictions between the project's own instructions and the rules vibe-setup adds (the production bar, pack
+rules, `--with-rules`, a profile) are not checked by a script: Claude Code may follow either one. The setup prompt
+has the agent read both after the dry run and list each clash, quoting both lines, for you to decide.
+
 ## Tailoring the skills to a product
 
 The upstream skills are written for someone else's projects. `SETUP_PROMPT.md` therefore has the agent
@@ -464,7 +523,8 @@ interview you about your product, propose tweaks, and apply only the ones you ap
    tailored third-party files `NOTICE.md` and `LICENSES/` (see "Licences").
    `PROJECT.md`, the confirmed product summary, is written next to them. Review all of it in a pull request.
 4. Next session: `bootstrap.sh --scope project --profile NAME` installs upstream at the pins, plus the packs the
-   profile was saved with, then replays the profile and adds `PROJECT.md` to `.claude/CLAUDE.md`. It warns if
+   profile was saved with, then replays the profile and adds `PROJECT.md` to `.claude/CLAUDE.md` and `AGENTS.md`
+   (to `AGENTS.md` only when Claude Code reads it there; see "Installing into an existing setup"). It warns if
    `sources.lock` has moved since the profile was saved.
 
 `bootstrap.sh` validates a profile before it installs anything and refuses one that writes outside
@@ -477,8 +537,8 @@ is public, and anything committed stays readable in its git history.
 
 ## Tested (2026-10-26, Linux container, throwaway HOME)
 
-Every check in the bullets before "Fresh cloud sessions" is scripted in `tests/` (`bash tests/run.sh`, 527 checks
-on 2026-12-10; CI runs it on every pull request). They never touch the real `~/.claude` or uv tools. The
+Every check in the bullets before "Fresh cloud sessions" is scripted in `tests/` (`bash tests/run.sh`, 632 checks
+on 2026-12-19; CI runs it on every pull request). They never touch the real `~/.claude` or uv tools. The
 cloud-session results are manual.
 
 - Dry run (graphify's dependencies date-pinned with `--exclude-newer`); full install; re-run (no duplicates);
@@ -510,6 +570,22 @@ cloud-session results are manual.
   `session-start.sh` against a local bare repo reports up to date, warns once `main` moves and names the refresh,
   reports an unreachable remote, a copy without git history and an install from before the stamp, always exits
   0, and changes nothing under `.claude/`.
+- An existing setup (`tests/test_existing.sh`): `append_block.py` refuses a symlinked file, writes through one
+  only when told to, and removes one tagged block. The preflight stops a first install on a same-named own
+  skill, command, agent or removal (and lets `--force` through with a warning), tells vibe-setup's items from the
+  project's by the manifest, the own record or an older install's snapshot, stops on symlinks that would be
+  written through and on a `settings.json` graphify cannot merge, reports duplicate blocks and a file over 40,000
+  characters, and decides the `AGENTS.md` import in ten layouts (a `CLAUDE.local.md` does not stop it; an import
+  in a code block, or one whose path points elsewhere, does not count), and in a monorepo package (a `CLAUDE.md`
+  above is respected; an `AGENTS.md` above that the install would turn off is warned about). A profile item named
+  like an own skill stops a first install, a linked file of vibe-setup's is a warning at user scope and a stop at
+  project scope, a dry run names the own agents it cannot check, and a check that cannot run exits 2.
+  `--remove` keeps the rest of the file byte for byte, and `profile_save.sh` lists the new whole items it saves. The drift check and `profile_save.sh` leave
+  recorded own items out. A real install into a project with its own skill, command, agent, `settings.json`, root
+  `CLAUDE.md` and `AGENTS.md` stops on a clashing name with the tree unchanged, then installs beside them and keeps
+  them byte for byte; a re-run, `session-start.sh` and `profile_save.sh` see no tailoring. A project with only
+  `AGENTS.md` keeps it read through the import, with a profile in `AGENTS.md` once; the import is dropped once the
+  project's `CLAUDE.md` imports it. A symlinked `.claude/CLAUDE.md` stops the install with nothing installed.
 
 - Profiles: tweak, remove and add files in a project install, capture with `profile_save.sh`, replay in a fresh
   project (all changes present, `PROJECT.md` block once), re-run (one block, above graphify's section; a block
@@ -632,6 +708,12 @@ by `bootstrap.sh` from `~/.claude` (or `./.claude`, including `./.claude/.vibe-s
 `AGENT_SKILLS_REFERENCES` plus `LICENSE` from its `references/` folder; pack items are listed in `packs.conf`. The rules block sits
 between `<!-- vibe-setup:begin -->` and `<!-- vibe-setup:end -->` in `CLAUDE.md`; the production bar uses
 `<!-- vibe-setup:begin:production -->` and a profile's block `<!-- vibe-setup:begin:profile:NAME -->`, each with
-the matching end marker. All sit above graphify's section:
+the matching end marker, and the `AGENTS.md` import `<!-- vibe-setup:begin:agents-md -->`. All sit above graphify's section:
 `graphify install` rewrites that section down to the next `# ` heading, which cut off a begin marker placed
 below it and left a second copy of the block on the next run.
+
+`.claude/.vibe-setup/installed` lists every item vibe-setup installed (from the run that added the list on), so
+delete those and keep anything else: the project's own items, also listed in `.claude/.vibe-setup/own`. At project
+scope, graphify's `## graphify` section in the root `CLAUDE.md` is its own; check that file after
+`graphify uninstall`, and delete it if graphify created it and nothing else is left. A profile's block also sits
+in `AGENTS.md`.
