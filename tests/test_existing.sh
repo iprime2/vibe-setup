@@ -1,0 +1,229 @@
+#!/usr/bin/env bash
+# Installing into a project (or a ~/.claude) that already has its own setup: own skills, commands, agents and
+# reference files, settings.json, symlinks, and the instruction files CLAUDE.md, .claude/CLAUDE.md, CLAUDE.local.md
+# and AGENTS.md. The scripts are checked offline first; the last sections run real installs. Run via tests/run.sh.
+set -u
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+PF="$REPO/scripts/preflight.py"
+AB="$REPO/scripts/append_block.py"
+tree_sum() { (cd "$1" && find . \( -type f -o -type l \) -print0 | sort -z | xargs -0 cksum 2>/dev/null | cksum); }
+# pre DIR SCOPE [args...]: preflight with the writes in $W/writes, decisions in $W/dec, own items in $W/own.out
+pre() { local d="$1" s="$2"; shift 2
+  capture python3 -I -B "$PF" --claude-dir "$d" --scope "$s" --writes "$W/writes" --own-out "$W/own.out" \
+    --decisions-out "$W/dec" "$@"; }
+dec() { sed -n "s/^$1=//p" "$W/dec"; }
+printf '%s\n' skills/ponytail skills/debugging-and-error-recovery skills/graphify commands/review.md \
+  agents/code-reviewer.md references/LICENSE references/testing-patterns.md > "$W/writes"
+
+echo "== append_block.py never writes through a symlink unless told to"
+mkdir -p "$W/ab"; printf '# Team rules\nUse pnpm.\n' > "$W/ab/root.md"; ln -s root.md "$W/ab/link.md"
+printf 'rule text\n' > "$W/ab/src.md"
+capture python3 -I -B "$AB" "$W/ab/link.md" "$W/ab/src.md" production
+expect_rc "a symlinked target is refused (exit 1)" 1
+expect_out "and the message names the file it points to" "STOP: .*link.md is a symlink to .*root.md"
+check "the linked file is unchanged" bash -c "[ \"\$(cat '$W/ab/root.md')\" = \"\$(printf '# Team rules\nUse pnpm.')\" ]"
+capture python3 -I -B "$AB" "$W/ab/link.md" "$W/ab/src.md" production --follow-links
+expect_rc "--follow-links writes through it" 0
+check "into the file it points to" grep -q 'vibe-setup:begin:production' "$W/ab/root.md"
+python3 -I -B "$AB" "$W/ab/root.md" "$W/ab/src.md" profile:acme >/dev/null
+capture python3 -I -B "$AB" --remove profile:acme "$W/ab/root.md"
+expect_out "--remove takes out one tagged block" "block:profile:acme removed"
+check "and keeps the other block and the file's own text" bash -c "grep -q 'begin:production' '$W/ab/root.md' && ! grep -q 'profile:acme' '$W/ab/root.md' && grep -q 'Use pnpm' '$W/ab/root.md'"
+before="$(cksum < "$W/ab/root.md")"
+capture python3 -I -B "$AB" --remove profile:none "$W/ab/root.md"
+check "--remove of a block that is not there changes nothing" test "$before" = "$(cksum < "$W/ab/root.md")"
+
+echo "== preflight: a first install into a project with its own setup"
+P="$W/e1"; C="$P/.claude"
+mkdir -p "$C/skills/debugging-and-error-recovery" "$C/skills/team-deploy" "$C/commands" "$C/agents" "$C/references"
+echo own > "$C/skills/debugging-and-error-recovery/SKILL.md"; echo own > "$C/skills/team-deploy/SKILL.md"
+echo own > "$C/commands/review.md"; echo own > "$C/commands/release.md"; echo own > "$C/agents/team-bot.md"
+echo own > "$C/references/house-style.md"
+before="$(tree_sum "$P")"
+pre "$C" project
+expect_rc "a clash with the project's own skill and command stops (exit 1)" 1
+expect_out "it names the own skill" "STOP: skills/debugging-and-error-recovery is the project's own"
+expect_out "and the own command" "STOP: commands/review.md is the project's own"
+expect_out "and lists what it keeps" "note: keeps 4 item(s) of the project's own: agents/team-bot.md commands/release.md references/house-style.md skills/team-deploy"
+check "preflight changed nothing in the project" test "$before" = "$(tree_sum "$P")"
+pre "$C" project --force
+expect_rc "--force goes ahead" 0
+expect_out "and says so" "WARN: skills/debugging-and-error-recovery is the project's own .*--force: going ahead"
+check "the own items it keeps are written for the record" bash -c "[ \"\$(tr '\n' ' ' < '$W/own.out')\" = 'agents/team-bot.md commands/release.md references/house-style.md skills/team-deploy ' ]"
+printf 'skills/team-deploy\n' > "$W/removes"
+mv "$C/skills/debugging-and-error-recovery" "$C/skills/team-debugging"; rm "$C/commands/review.md"
+pre "$C" project --removes "$W/removes"
+expect_rc "a profile that would delete an own item stops" 1
+expect_out "and names it" "STOP: skills/team-deploy is the project's own and the profile's remove.txt would delete it"
+pre "$C" project
+expect_rc "with nothing clashing it passes" 0
+
+echo "== preflight: what vibe-setup installed before is its own to replace"
+mkdir -p "$C/.vibe-setup"; printf '# list\nskills/ponytail\n' > "$C/.vibe-setup/installed"
+mkdir -p "$C/skills/ponytail"; echo old > "$C/skills/ponytail/SKILL.md"
+pre "$C" project
+expect_rc "an item in the manifest is replaced without a stop" 0
+printf 'skills/ponytail\n' > "$C/.vibe-setup/own"
+pre "$C" project
+expect_rc "unless .vibe-setup/own claims it for the project" 1
+rm "$C/.vibe-setup/own" "$C/.vibe-setup/installed"
+mkdir -p "$C/.vibe-setup/pristine/skills/ponytail"
+pre "$C" project
+expect_rc "an install from before the manifest: the pristine snapshot marks vibe-setup's items" 0
+rm -rf "$C/.vibe-setup"
+
+echo "== preflight: symlinks and settings.json"
+mkdir -p "$W/shared-skills" "$W/e2/.claude"; ln -s "$W/shared-skills" "$W/e2/.claude/skills"
+pre "$W/e2/.claude" project
+expect_rc "a symlinked .claude/skills stops at project scope" 1
+expect_out "and names where it points" "STOP: .claude/skills is a symlink to .*shared-skills"
+mkdir -p "$W/u1/.claude"; ln -s "$W/shared-skills" "$W/u1/.claude/skills"
+pre "$W/u1/.claude" user
+expect_rc "at user scope a linked folder is only a warning" 0
+expect_out "a WARN names it" "WARN: .*skills is a symlink"
+mkdir -p "$W/e3/.claude"; printf '# Team\n' > "$W/e3/CLAUDE.md"; ln -s ../CLAUDE.md "$W/e3/.claude/CLAUDE.md"
+pre "$W/e3/.claude" project
+expect_rc "a .claude/CLAUDE.md linked to the root CLAUDE.md stops" 1
+mkdir -p "$W/e4/.claude"; printf '{"hooks": {"PreToolUse": [}' > "$W/e4/.claude/settings.json"
+pre "$W/e4/.claude" project --graphify --force
+expect_rc "a settings.json that is not valid JSON stops, even with --force" 1
+expect_out "and says why" "STOP: .claude/settings.json cannot be merged into"
+pre "$W/e4/.claude" project
+expect_rc "without graphify nothing merges into it, so it does not stop" 0
+printf '{"hooks": {"PreToolUse": {}}}' > "$W/e4/.claude/settings.json"
+pre "$W/e4/.claude" project --graphify
+expect_rc "a hooks.PreToolUse that is not a list stops" 1
+printf '{"permissions": {"deny": ["Read(.env)"]}, "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": []}]}}' > "$W/e4/.claude/settings.json"
+pre "$W/e4/.claude" project --graphify
+expect_rc "the project's own valid settings.json passes" 0
+expect_out "and is kept" "graphify adds its hooks and keeps every other key"
+mkdir -p "$W/e5/.claude" "$W/elsewhere"; printf '# Dotfiles\n' > "$W/elsewhere/CLAUDE.md"; ln -s "$W/elsewhere/CLAUDE.md" "$W/e5/CLAUDE.md"
+pre "$W/e5/.claude" project --graphify
+expect_rc "a root CLAUDE.md linked outside the project stops (graphify writes through it)" 1
+rm "$W/e5/CLAUDE.md"; printf 'x\n' > "$W/e5/AGENTS.md"; ln -s AGENTS.md "$W/e5/CLAUDE.md"
+pre "$W/e5/.claude" project --graphify
+expect_rc "one linked inside the project passes" 0
+expect_out "with a warning that graphify's section lands in AGENTS.md" "WARN: CLAUDE.md is a symlink to .*AGENTS.md"
+if [ "$(dec AGENTS_IMPORT)$(dec AGENTS_READ)" = 01 ]; then ok "Claude Code reads AGENTS.md through the link, so nothing is imported"; else bad "decisions: $(tr '\n' ' ' < "$W/dec")"; fi
+
+echo "== preflight: CLAUDE.md and AGENTS.md"
+case_dec() {   # name, setup (run in a fresh project), wanted AGENTS_IMPORT AGENTS_READ
+  local d="$W/md-$1"; mkdir -p "$d/.claude"; (cd "$d" && eval "$2")
+  pre "$d/.claude" project --graphify
+  if [ "$RC" -eq 0 ] && [ "$(dec AGENTS_IMPORT)$(dec AGENTS_READ)" = "$3" ]; then ok "$1: decisions $3"; else
+    bad "$1: rc=$RC, decisions $(tr '\n' ' ' < "$W/dec")"; fi
+}
+case_dec "AGENTS.md only: import it" "printf 'rules\n' > AGENTS.md" 11
+case_dec "the project's own CLAUDE.md, no import: unchanged" "printf 'rules\n' > AGENTS.md; printf '# Team\n' > CLAUDE.md" 00
+case_dec "the project's CLAUDE.md imports it: read once, no second import" "printf 'rules\n' > AGENTS.md; printf '# Team\n@AGENTS.md\n' > CLAUDE.md" 01
+case_dec "only graphify's section in CLAUDE.md: still import it" "printf 'rules\n' > AGENTS.md; printf '## graphify\nUse the graph.\n' > CLAUDE.md" 11
+case_dec "CLAUDE.local.md exists: unchanged" "printf 'rules\n' > AGENTS.md; printf 'mine\n' > CLAUDE.local.md" 00
+case_dec "an earlier run's import is kept" "printf 'rules\n' > AGENTS.md; printf '# Team\n' > CLAUDE.md; printf '<!-- vibe-setup:begin:agents-md -->\n@../AGENTS.md\n<!-- vibe-setup:end:agents-md -->\n' > .claude/CLAUDE.md" 11
+case_dec "no AGENTS.md: nothing to import" "printf '# Team\n' > CLAUDE.md" 00
+d="$W/md-dup"; mkdir -p "$d/.claude"; printf '# Team\n<!-- vibe-setup:begin:production -->\nx\n<!-- vibe-setup:end:production -->\n' > "$d/CLAUDE.md"
+pre "$d/.claude" project --graphify
+expect_out "vibe-setup blocks copied into the root CLAUDE.md are reported (they would load twice)" "WARN: CLAUDE.md (the project's own, at the root) holds vibe-setup blocks"
+expect_out "graphify's change to the root CLAUDE.md is named" "note: graphify adds a '## graphify' section to CLAUDE.md"
+d="$W/md-big"; mkdir -p "$d/.claude"; python3 -I -c "print('x' * 41000)" > "$d/CLAUDE.md"
+pre "$d/.claude" project
+expect_out "a very long instruction file is reported" "WARN: CLAUDE.md has 41001 characters"
+
+echo "== preflight at user scope"
+U="$W/u2/.claude"; mkdir -p "$U/skills/debugging-and-error-recovery"; echo mine > "$U/skills/debugging-and-error-recovery/SKILL.md"
+pre "$U" user
+expect_rc "a personal skill with a toolkit name stops a first user-scope install" 1
+mkdir -p "$U/skills/ponytail" "$U/skills/production-readiness"; touch "$U/skills/ponytail/SKILL.md" "$U/skills/production-readiness/SKILL.md"
+pre "$U" user
+expect_rc "an earlier install without a manifest is recognised" 0
+expect_out "and said" "earlier vibe-setup install without a manifest"
+
+echo "== the drift check and profile_save.sh leave the project's own items out"
+R="$W/repo"; copy_repo "$R"
+D="$W/d1/.claude"; mkdir -p "$D/.vibe-setup/pristine/skills/ponytail" "$D/skills/ponytail" "$D/skills/team-deploy" "$D/commands"
+echo up > "$D/.vibe-setup/pristine/skills/ponytail/SKILL.md"; echo up > "$D/skills/ponytail/SKILL.md"
+echo own > "$D/skills/team-deploy/SKILL.md"; echo own > "$D/commands/release.md"
+capture python3 -I -B "$REPO/scripts/tailoring_drift.py" "$D"
+expect_out "without the record, own items read as added tailoring, with a pointer to the record" "skills/team-deploy/SKILL.md (added; .*list it in .claude/.vibe-setup/own)"
+printf '# own\nskills/team-deploy\ncommands/release.md\n' > "$D/.vibe-setup/own"
+capture python3 -I -B "$REPO/scripts/tailoring_drift.py" "$D"
+if [ -z "$OUT" ]; then ok "with the record, no drift"; else bad "drift: $OUT"; fi
+cd "$W/d1" || exit 2
+capture bash "$R/scripts/profile_save.sh" ownonly
+expect_out "profile_save.sh finds nothing to save" "nothing to save"
+check "and copies none of the project's own items" test ! -e "$R/profiles/ownonly"
+mkdir -p "$D/skills/tailored"; echo new > "$D/skills/tailored/SKILL.md"
+capture bash "$R/scripts/profile_save.sh" mixed
+expect_rc "a save with tailoring and own items exits 0" 0
+check "it keeps the tailoring" test -f "$R/profiles/mixed/overrides/skills/tailored/SKILL.md"
+check "and leaves the own items out" bash -c "[ ! -e '$R/profiles/mixed/overrides/skills/team-deploy' ] && [ ! -e '$R/profiles/mixed/overrides/commands' ]"
+expect_out "and says so" "left out: *2 file(s) of the project's own items"
+
+echo "== install: a project with its own setup"
+P="$W/old"; C="$P/.claude"
+mkdir -p "$C/skills/team-deploy" "$C/skills/debugging-and-error-recovery" "$C/commands" "$C/agents"
+printf -- '---\nname: team-deploy\ndescription: Our deploy steps.\n---\nRun make deploy.\n' > "$C/skills/team-deploy/SKILL.md"
+echo own > "$C/skills/debugging-and-error-recovery/SKILL.md"
+printf 'Release the build.\n' > "$C/commands/release.md"; printf 'Our bot.\n' > "$C/agents/team-bot.md"
+printf '{"permissions": {"deny": ["Read(.env)"]}, "hooks": {"PreToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": "echo team-hook"}]}]}}\n' > "$C/settings.json"
+printf '# Team rules\nUse pnpm.\n' > "$P/CLAUDE.md"; printf '# Agents\nRun the linter.\n' > "$P/AGENTS.md"
+cd "$P" || exit 2
+before="$(tree_sum "$P")"
+capture bash "$REPO/bootstrap.sh" --scope project --dry-run
+expect_rc "the dry run stops on the clashing own skill" 1
+expect_out "and names it" "STOP: skills/debugging-and-error-recovery is the project's own"
+capture bash "$REPO/bootstrap.sh" --scope project
+expect_rc "so does the install" 1
+check "and nothing in the project changed" test "$before" = "$(tree_sum "$P")"
+mv "$C/skills/debugging-and-error-recovery" "$C/skills/team-debugging"
+capture bash "$REPO/bootstrap.sh" --scope project
+expect_rc "after renaming it, the install exits 0" 0
+check "the own skill is untouched" grep -q 'Run make deploy' "$C/skills/team-deploy/SKILL.md"
+check "so are the own command and agent" bash -c "grep -qx 'Release the build.' '$C/commands/release.md' && grep -qx 'Our bot.' '$C/agents/team-bot.md'"
+check "the toolkit is installed next to them" test -f "$C/skills/debugging-and-error-recovery/SKILL.md"
+check "the own items are recorded in .vibe-setup/own" bash -c "grep -qx 'skills/team-deploy' '$C/.vibe-setup/own' && grep -qx 'commands/release.md' '$C/.vibe-setup/own' && grep -qx 'skills/team-debugging' '$C/.vibe-setup/own'"
+check "and vibe-setup's items in .vibe-setup/installed" bash -c "grep -qx 'skills/ponytail' '$C/.vibe-setup/installed' && ! grep -qx 'skills/team-deploy' '$C/.vibe-setup/installed'"
+check "settings.json keeps the project's own keys and hook" python3 -I -c "
+import json, sys
+d = json.load(open(sys.argv[1]))
+cmds = [h['command'] for e in d['hooks']['PreToolUse'] for h in e.get('hooks', [])]
+assert d['permissions']['deny'] == ['Read(.env)'] and 'echo team-hook' in cmds, d
+assert any('graphify' in c for c in cmds), cmds
+" "$C/settings.json"
+check "the root CLAUDE.md keeps its own text and gains graphify's section" bash -c "grep -q 'Use pnpm' '$P/CLAUDE.md' && grep -q '^## graphify' '$P/CLAUDE.md'"
+check "AGENTS.md is left as it was" bash -c "[ \"\$(cat '$P/AGENTS.md')\" = \"\$(printf '# Agents\nRun the linter.')\" ]"
+check "nothing imports AGENTS.md (the project's CLAUDE.md does not either)" bash -c "! grep -q 'agents-md' '$C/CLAUDE.md'"
+capture bash "$REPO/bootstrap.sh" --scope project
+expect_rc "a re-run exits 0 (the own items are not tailoring)" 0
+capture bash "$REPO/session-start.sh"
+expect_out "session-start.sh reports no drift" "none: .claude/ matches the pristine snapshot"
+copy_repo "$W/repo2"
+capture bash "$W/repo2/scripts/profile_save.sh" oldproj
+expect_out "profile_save.sh copies none of the own items" "nothing to save"
+
+echo "== install: a project with only AGENTS.md, and a profile"
+R3="$W/repo3"; copy_repo "$R3"; mkdir -p "$R3/profiles/tiny"
+printf '# Tiny\nA small service.\n' > "$R3/profiles/tiny/PROJECT.md"
+printf 'PROFILE_PONYTAIL_SHA="%s"\nPROFILE_AGENT_SKILLS_SHA="%s"\nPROFILE_ANTHROPIC_SKILLS_SHA="%s"\nPROFILE_PACKS=""\n' \
+  "$(lockvar "$R3" PONYTAIL_SHA)" "$(lockvar "$R3" AGENT_SKILLS_SHA)" "$(lockvar "$R3" ANTHROPIC_SKILLS_SHA)" > "$R3/profiles/tiny/profile.lock"
+P="$W/agentsonly"; C="$P/.claude"; mkdir -p "$P"; printf '# Agents\nRun the linter.\n' > "$P/AGENTS.md"; cd "$P" || exit 2
+capture bash "$R3/bootstrap.sh" --scope project --profile tiny
+expect_rc "the install exits 0" 0
+check ".claude/CLAUDE.md imports AGENTS.md, so Claude Code keeps reading it" grep -qx '@../AGENTS.md' "$C/CLAUDE.md"
+check "the profile's PROJECT.md is in AGENTS.md once" bash -c "[ \"\$(grep -c 'A small service' '$P/AGENTS.md')\" = 1 ]"
+check "and not copied into .claude/CLAUDE.md as well" bash -c "! grep -q 'profile:tiny' '$C/CLAUDE.md'"
+check "AGENTS.md keeps its own text" grep -q 'Run the linter' "$P/AGENTS.md"
+printf '@AGENTS.md\n\n' | cat - "$P/CLAUDE.md" > "$W/root.new" && mv "$W/root.new" "$P/CLAUDE.md"
+capture bash "$R3/bootstrap.sh" --scope project --profile tiny
+expect_rc "a re-run after the project's CLAUDE.md imports AGENTS.md itself exits 0" 0
+check "the import in .claude/CLAUDE.md is dropped (no second copy)" bash -c "! grep -q 'agents-md' '$C/CLAUDE.md'"
+check "and the profile is still in AGENTS.md once" bash -c "[ \"\$(grep -c 'A small service' '$P/AGENTS.md')\" = 1 ]"
+
+echo "== install: a symlinked .claude/CLAUDE.md stops before anything is installed"
+P="$W/linked"; mkdir -p "$P/.claude"; printf '# Team\n' > "$P/CLAUDE.md"; ln -s ../CLAUDE.md "$P/.claude/CLAUDE.md"; cd "$P" || exit 2
+capture bash "$REPO/bootstrap.sh" --scope project
+expect_rc "exits 1" 1
+check "nothing was installed" test ! -e "$P/.claude/skills"
+check "the root CLAUDE.md is unchanged" bash -c "[ \"\$(cat '$P/CLAUDE.md')\" = '# Team' ]"
+
+finish

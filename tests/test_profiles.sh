@@ -55,6 +55,9 @@ check "NOTICE.md names the source and the licence text" grep -q 'agents/security
 
 echo "== replay in a fresh project"
 mkdir -p "$W/p2"; cd "$W/p2" || exit 2
+# The project has a CLAUDE.md of its own that does not import AGENTS.md, so Claude Code does not read AGENTS.md
+# here: PROJECT.md goes to .claude/CLAUDE.md and to AGENTS.md (the AGENTS.md-only case is in test_existing.sh).
+printf '# Team rules\nUse the shared lint config.\n' > "$W/p2/CLAUDE.md"
 capture bash "$R/bootstrap.sh" --scope project --profile acme
 expect_rc "replay exits 0" 0
 C="$W/p2/.claude"

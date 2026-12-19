@@ -7,7 +7,8 @@
 #   profiles/NAME/CHANGES.diff unified diff against upstream, for review only (never applied)
 #   profiles/NAME/NOTICE.md    which overrides are tailored copies of third-party files, and their licences
 #   profiles/NAME/LICENSES/    licence texts for tailored third-party files that are not in a skill folder
-# Compares .claude/ with the pristine snapshot that `bootstrap.sh --scope project` took.
+# Compares .claude/ with the pristine snapshot that `bootstrap.sh --scope project` took. The project's own items
+# listed in .claude/.vibe-setup/own (the first install records them) are never copied into a profile.
 # Writes only under profiles/NAME/. PROJECT.md is written by hand and left alone.
 #
 #   bash scripts/profile_save.sh NAME [CLAUDE_DIR]     (CLAUDE_DIR defaults to ./.claude)
@@ -33,10 +34,23 @@ mkdir -p "$STAGE/overrides"
 : > "$STAGE/CHANGES.diff"
 : > "$STAGE/remove.txt"
 
-# Changed or new files. Graphify's generated skill is not tailorable.
+# The project's own items: top-level paths (skills/NAME, commands/NAME.md, agents/NAME.md), one per line.
+OWN=""
+if [ -f "$CLAUDE_DIR/.vibe-setup/own" ]; then
+  while IFS= read -r o || [ -n "$o" ]; do
+    o="${o%/}"
+    case "$o" in ''|'#'*) continue ;; esac
+    OWN="$OWN $o"
+  done < "$CLAUDE_DIR/.vibe-setup/own"
+fi
+is_own() { local o; for o in $OWN; do case "$1" in "$o"|"$o"/*) return 0 ;; esac; done; return 1; }
+kept_own=0
+
+# Changed or new files. Graphify's generated skill is not tailorable, and the project's own items are not upstream.
 while IFS= read -r -d '' f; do
   rel="${f#"$CLAUDE_DIR"/}"
   case "$rel" in skills/graphify/*) continue ;; esac
+  if is_own "$rel"; then kept_own=$((kept_own + 1)); continue; fi
   if [ -f "$SNAP/$rel" ]; then
     cmp -s "$SNAP/$rel" "$f" && continue
     diff -u --label "a/$rel" --label "b/$rel" "$SNAP/$rel" "$f" >> "$STAGE/CHANGES.diff" || true
@@ -159,5 +173,6 @@ echo "Saved profile '$NAME' to $OUT"
 echo "  changed or new files: $(cd "$STAGE/overrides" && find . -type f | wc -l | tr -d ' ')"
 echo "  removed entries:      $(wc -l < "$STAGE/remove.txt" | tr -d ' ')"
 echo "  third-party copies:   $(wc -l < "$STAGE/notice-rows" | tr -d ' ')$([ -s "$STAGE/notice-rows" ] && echo " (see NOTICE.md)")"
+[ "$kept_own" -eq 0 ] || echo "  left out:             $kept_own file(s) of the project's own items (.claude/.vibe-setup/own)"
 echo "  review: $OUT/CHANGES.diff"
 [ -f "$OUT/PROJECT.md" ] || echo "  note: $OUT/PROJECT.md does not exist yet; write the confirmed project summary there."

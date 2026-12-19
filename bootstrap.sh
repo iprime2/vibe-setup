@@ -11,14 +11,18 @@
 #                   Without it, only the base toolkit is installed.
 # --profile NAME    after installing, apply profiles/NAME (tailored skills for one product).
 #                   Needs --scope project: user-level copies of the same skills could shadow it.
-#                   The packs the profile was saved with are installed as well. At project scope the profile's
-#                   PROJECT.md also goes into ./AGENTS.md, which other coding agents (Cursor) read.
+#                   The packs the profile was saved with are installed as well. The profile's PROJECT.md goes
+#                   into ./AGENTS.md, which other coding agents (Cursor) read, and into .claude/CLAUDE.md unless
+#                   Claude Code already reads AGENTS.md there (it would load twice).
 # --with-rules      also append rules/CLAUDE.md to <scope>/.claude/CLAUDE.md (between markers)
-# --force           at project scope, re-install even when it would overwrite tailoring that no profile holds
+# --force           re-install even when it would overwrite tailoring that no profile holds, replace a skill, command,
+#                   agent or reference file of the project's own (or your own, at user scope) with the same name, or
+#                   write through a symlink; scripts/preflight.py lists each of these first
 # --dry-run         print every command, change nothing
 #
 # Every pinned source is fetched and checked before anything is installed, so a pin mismatch
-# stops the run with nothing installed.
+# stops the run with nothing installed. So does scripts/preflight.py, which checks the setup already in .claude/
+# (the project's own skills, commands, agents, CLAUDE.md, AGENTS.md and settings.json) first.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -52,6 +56,9 @@ run() { echo "+ $*"; if [ "$DRY" != 1 ]; then "$@"; fi; }
 die() { echo "STOP: $*" >&2; exit 1; }
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 has() { case " $1 " in *" $2 "*) return 0 ;; esac; return 1; }
+# append_block.py refuses to write through a symlink; at user scope a linked ~/.claude/CLAUDE.md (dotfiles) is the
+# user's own choice, and at project scope only --force allows it (preflight.py stops first and says why).
+FOLLOW=""; if [ "$SCOPE" = user ] || [ "$FORCE" = 1 ]; then FOLLOW=1; fi
 # path_of LIST NAME: the repo-relative path in LIST whose last part is NAME
 path_of() { local e; for e in $1; do if [ "${e##*/}" = "$2" ]; then echo "$e"; return 0; fi; done; return 1; }
 
@@ -158,7 +165,7 @@ if [ "$SCOPE" = project ] && [ -d "$CLAUDE_DIR/.vibe-setup/pristine" ]; then
       echo "WARN: --force: overwriting tailoring in $CLAUDE_DIR:"; printf '%s\n' "$drift" | sed 's/^/  /'
     else
       printf '%s\n' "$drift" | sed 's/^/  /' >&2
-      die "tailoring in $CLAUDE_DIR would be lost (listed above); save it with scripts/profile_save.sh NAME, or re-run with --force"
+      die "tailoring in $CLAUDE_DIR would be lost (listed above); save it with scripts/profile_save.sh NAME, list the project's own items in $CLAUDE_DIR/.vibe-setup/own, or re-run with --force"
     fi
   fi
 fi
@@ -331,6 +338,36 @@ if [ -n "$MP_SEL" ]; then
   check_pinned_skills "$MATTPOCOCK_REPO" "$mpsrc" "$MATTPOCOCK_SKILL_PATHS" "$MP_SEL"
 fi
 
+# Before anything is installed: what is already in .claude/ that is not vibe-setup's (the project's own skills,
+# commands, agents and reference files, or your own at user scope), symlinks this run would write through, a
+# settings.json graphify cannot merge into, and the instruction files (CLAUDE.md, AGENTS.md, CLAUDE.local.md).
+# Read-only, and run in a dry run too. Ownership is kept in .vibe-setup/installed (what vibe-setup wrote) and,
+# at project scope, .vibe-setup/own (the project's own items the first install found).
+echo "== preflight: the setup already in $CLAUDE_DIR"
+PRISTINE_BEFORE=0; if [ -d "$CLAUDE_DIR/.vibe-setup/pristine" ]; then PRISTINE_BEFORE=1; fi
+{
+  for s in ponytail production-readiness skill-scout reel-watch $ANT_SEL $AGENT_SKILLS_LIST $FP_SKILLS $TOB_SEL $WSH_SEL $ECC_SEL $CF_SEL $HM_SEL $MP_SEL; do echo "skills/$s"; done
+  has "$EXCLUDE" graphify || echo "skills/graphify"
+  for c in $AGENT_COMMANDS $FP_COMMANDS; do echo "commands/$c.md"; done
+  if [ "$DRY" != 1 ]; then for a in "$src"/agents/*.md; do echo "agents/$(basename "$a")"; done; fi
+  for a in $FP_AGENTS; do echo "agents/$a.md"; done
+  for r in $AGENT_SKILLS_REFERENCES; do echo "references/$r.md"; done
+  echo "references/LICENSE"
+  if [ -n "$PROFILE" ] && [ -d "$pdir/overrides" ]; then
+    while IFS= read -r -d '' o; do echo "${o#"$pdir/overrides/"}"; done < <(find "$pdir/overrides" -mindepth 2 -maxdepth 2 -print0)
+  fi
+} > "$tmp/writes"
+: > "$tmp/removes"
+if [ -n "$PROFILE" ] && [ -f "$pdir/remove.txt" ]; then cp "$pdir/remove.txt" "$tmp/removes"; fi
+pf=(python3 -I "$HERE/scripts/preflight.py" --claude-dir "$CLAUDE_DIR" --scope "$SCOPE" --writes "$tmp/writes"
+    --removes "$tmp/removes" --own-out "$tmp/own" --decisions-out "$tmp/decisions")
+if [ -n "$PROFILE" ]; then pf+=(--profile-dir "$pdir"); fi
+has "$EXCLUDE" graphify || pf+=(--graphify)
+if [ "$FORCE" = 1 ]; then pf+=(--force); fi
+"${pf[@]}" || die "the setup already in $CLAUDE_DIR would be overwritten or written through (listed above); nothing was installed"
+AGENTS_IMPORT="$(sed -n 's/^AGENTS_IMPORT=\([01]\)$/\1/p' "$tmp/decisions")"
+AGENTS_READ="$(sed -n 's/^AGENTS_READ=\([01]\)$/\1/p' "$tmp/decisions")"
+
 if has "$EXCLUDE" graphify; then
   echo "== graphify: left out (a selected pack excludes it)"
   # Leaving it out installs nothing new; a graphify an earlier install put here stays until removed by hand.
@@ -346,7 +383,7 @@ else
   run uv tool install "$GRAPHIFY_SPEC" --exclude-newer "$GRAPHIFY_EXCLUDE_NEWER"
   # graphify rewrites its CLAUDE.md section down to the next "# " heading, which cut off a vibe-setup begin
   # marker sitting below it (older runs put blocks there); move this repo's blocks above it first.
-  if [ -f "$CLAUDE_DIR/CLAUDE.md" ]; then run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md"; fi
+  if [ -f "$CLAUDE_DIR/CLAUDE.md" ]; then run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md" ${FOLLOW:+"--follow-links"}; fi
   if [ "$SCOPE" = project ]; then run graphify install --project; else run graphify install; fi
   if [ "$DRY" != 1 ] && [ -f "$CLAUDE_DIR/settings.json" ]; then
     run python3 -I "$HERE/scripts/failopen_hooks.py" "$CLAUDE_DIR/settings.json"
@@ -391,7 +428,20 @@ if has "$EXCLUDE" production-rule; then
     echo "WARN: $CLAUDE_DIR/CLAUDE.md still has the production block from an earlier install; it is not removed (delete it, markers included, by hand)"
   fi
 else
-  run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md" "$HERE/rules/production.md" production
+  run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md" "$HERE/rules/production.md" production ${FOLLOW:+"--follow-links"}
+fi
+
+# Claude Code reads a project's AGENTS.md on its own only while there is no CLAUDE.md, and .claude/CLAUDE.md is one.
+# When the project had no CLAUDE.md of its own, import AGENTS.md from .claude/CLAUDE.md so its rules keep loading;
+# drop that import once the project's CLAUDE.md imports AGENTS.md itself, or AGENTS.md is gone (preflight.py decides).
+if [ "$SCOPE" = project ]; then
+  if [ "$AGENTS_IMPORT" = 1 ]; then
+    echo "== AGENTS.md import"
+    run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md" "$HERE/rules/agents-md-import.md" agents-md ${FOLLOW:+"--follow-links"}
+  elif [ -f "$CLAUDE_DIR/CLAUDE.md" ] && grep -q '<!-- vibe-setup:begin:agents-md -->' "$CLAUDE_DIR/CLAUDE.md"; then
+    echo "== AGENTS.md import: no longer needed (AGENTS.md is gone, or the project's CLAUDE.md imports it)"
+    run python3 -I "$HERE/scripts/append_block.py" --remove agents-md "$CLAUDE_DIR/CLAUDE.md" ${FOLLOW:+"--follow-links"}
+  fi
 fi
 
 # skill-scout is installed by default: a read-only search of the skills.sh directory that proposes pinning a skill
@@ -423,7 +473,7 @@ if [ -n "$SEL_PACKS" ]; then
 fi
 for pr in $PACK_RULES; do
   echo "== rule for pack ${pr%%=*}"
-  run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md" "$HERE/${pr#*=}" "pack:${pr%%=*}"
+  run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md" "$HERE/${pr#*=}" "pack:${pr%%=*}" ${FOLLOW:+"--follow-links"}
 done
 # A pack's CI workflow goes into the project's own repo (packs with one need --scope project), never over a file
 # that already says something else, and never through a symlinked folder.
@@ -487,9 +537,22 @@ if [ -n "$PROFILE" ]; then
       run rm -rf "${CLAUDE_DIR:?}/$rel"
     done < "$pdir/remove.txt"
   fi
+  # PROJECT.md goes where it is read once: into AGENTS.md (other coding agents read it) and, unless Claude Code
+  # already reads AGENTS.md here, into .claude/CLAUDE.md as well. Never through a symlinked AGENTS.md.
   if [ -f "$pdir/PROJECT.md" ]; then
-    run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md" "$pdir/PROJECT.md" "profile:$PROFILE"
-    run python3 -I "$HERE/scripts/append_block.py" "$PWD/AGENTS.md" "$pdir/PROJECT.md" "profile:$PROFILE"
+    if [ -L "$PWD/AGENTS.md" ]; then
+      echo "WARN: AGENTS.md is a symlink; profile '$PROFILE' goes only to .claude/CLAUDE.md (add it to the file AGENTS.md points to by hand if other agents need it)"
+      run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md" "$pdir/PROJECT.md" "profile:$PROFILE" ${FOLLOW:+"--follow-links"}
+    elif [ "$AGENTS_READ" = 1 ]; then
+      echo "profile '$PROFILE': PROJECT.md goes to AGENTS.md only; Claude Code reads AGENTS.md here, so a copy in .claude/CLAUDE.md would load twice"
+      run python3 -I "$HERE/scripts/append_block.py" "$PWD/AGENTS.md" "$pdir/PROJECT.md" "profile:$PROFILE"
+      if [ -f "$CLAUDE_DIR/CLAUDE.md" ] && grep -qF "<!-- vibe-setup:begin:profile:$PROFILE -->" "$CLAUDE_DIR/CLAUDE.md"; then
+        run python3 -I "$HERE/scripts/append_block.py" --remove "profile:$PROFILE" "$CLAUDE_DIR/CLAUDE.md" ${FOLLOW:+"--follow-links"}
+      fi
+    else
+      run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md" "$pdir/PROJECT.md" "profile:$PROFILE" ${FOLLOW:+"--follow-links"}
+      run python3 -I "$HERE/scripts/append_block.py" "$PWD/AGENTS.md" "$pdir/PROJECT.md" "profile:$PROFILE"
+    fi
   fi
 fi
 
@@ -539,7 +602,30 @@ fi
 
 if [ "$RULES" = 1 ]; then
   echo "== rules"
-  run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md" "$HERE/rules/CLAUDE.md"
+  run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md" "$HERE/rules/CLAUDE.md" ${FOLLOW:+"--follow-links"}
+fi
+
+# What vibe-setup installed here (.vibe-setup/installed, kept across runs), so a later run can tell its own items
+# from yours; and, on a project's first install, the project's own items it found (.vibe-setup/own), which the
+# drift check and profile_save.sh leave out.
+if [ "$DRY" != 1 ]; then
+  mf="$CLAUDE_DIR/.vibe-setup/installed"
+  mkdir -p "$CLAUDE_DIR/.vibe-setup"
+  {
+    if [ -f "$mf" ]; then sed '/^#/d' "$mf"; fi
+    cat "$tmp/writes"
+  } | sort -u | while IFS= read -r i; do
+    if [ -n "$i" ] && { [ -e "$CLAUDE_DIR/$i" ] || [ -L "$CLAUDE_DIR/$i" ]; }; then echo "$i"; fi
+  done > "$tmp/installed"
+  { echo "# Items vibe-setup installed here (bootstrap.sh keeps this list). Anything else is your own: a run never replaces it without --force."
+    cat "$tmp/installed"; } > "$mf"
+  own="$CLAUDE_DIR/.vibe-setup/own"
+  if [ "$SCOPE" = project ] && [ "$PRISTINE_BEFORE" = 0 ] && [ ! -f "$own" ] && [ -s "$tmp/own" ]; then
+    { echo "# The project's own skills, commands, agents and reference files, found by the first vibe-setup install. The drift"
+      echo "# check and profile_save.sh leave these out. Add a line (skills/NAME, commands/NAME.md, agents/NAME.md) for one added later."
+      cat "$tmp/own"; } > "$own"
+    echo "recorded $(wc -l < "$tmp/own" | tr -d ' ') item(s) of the project's own in $own"
+  fi
 fi
 
 # Project scope: record the vibe-setup commit this toolkit came from, so session-start.sh can say when main has

@@ -10,7 +10,7 @@ Words you can add to the last line of the prompt:
 - `skip tailoring`: install the untailored toolkit at user scope; no interview.
 - `skip reel`: skip step 1b, the reel API check (see [`docs/reel-api.md`](docs/reel-api.md)).
 - `profile <name>`: reuse a saved profile (`profiles/<name>/`); no interview.
-- `with rules`: also install `rules/CLAUDE.md` into `CLAUDE.md` (review it first).
+- `with rules`: also install `rules/CLAUDE.md` into `.claude/CLAUDE.md` (review it first).
 - `project scope`: install untailored into `./.claude` instead of `~/.claude`.
 - `project init`: also wire graphify into the current git repo and build a code-only graph.
 - `working flow`: after the install, offer to set up the working flow in `docs/workflow.md` (rules, templates,
@@ -44,7 +44,7 @@ Set up my vibe-coding toolkit in this environment from my setup repo, iprime2/vi
 
 4. DESCRIBE THE PROJECT. Skip this step if I wrote "skip tailoring" or "profile <name>" below. Otherwise interview me about the product, one question at a time, at most 8, and accept "skip" for any of them: (a) what it is and who it is for; (b) stack and repo layout (look at the working directory first and only ask me to confirm what you find); (c) its stage and what "good" means; (d) quality bars: tests, security or compliance, performance or latency, and production targets (availability, scale, recovery), or that it is a throwaway prototype; (e) team workflow: branches, PRs, CI, deploys; (f) what generic skills or commands got wrong for me before; (g) skills or commands I never want here; (h) anything confidential that must not be written to any file. Then summarise the project in at most 12 lines and wait for me to confirm or correct it. Do not write the summary anywhere yet.
 
-5. DRY RUN. Run bootstrap.sh with the same flags you will use in step 6 (including --pack), plus --dry-run, and summarise it.
+5. DRY RUN. Run bootstrap.sh with the same flags you will use in step 6 (including --pack), plus --dry-run, and summarise it. Show me its preflight section as it is (STOP, WARN and note lines about the setup already in .claude/). If the project has its own CLAUDE.md, .claude/CLAUDE.md, CLAUDE.local.md or AGENTS.md, read them, read-only, next to the rules this install adds (rules/production.md; rules/CLAUDE.md if I wrote "with rules"; the rule files of the packs I asked for; the profile's PROJECT.md), and list every pair that contradicts, quoting both lines, for me to decide. Edit neither side.
 
 6. INSTALL, from the project's working directory. Run bash <repo>/bootstrap.sh with these flags:
    - I skipped tailoring: no flags (user scope).
@@ -52,12 +52,12 @@ Set up my vibe-coding toolkit in this environment from my setup repo, iprime2/vi
    - I wrote "profile <name>": --scope project --profile <name>. Then read profiles/<name>/PROJECT.md, ask me whether it is still accurate, and skip steps 4, 7 and 8 unless I say it changed.
    - Add --with-rules only if I wrote "with rules"; add --scope project only if I wrote "project scope".
    - Add --pack <list> only if I wrote "packs <list>", with the list exactly as I wrote it. A profile installs the packs it was saved with on its own; add --pack only for packs I listed in addition.
-   If it prints STOP, show me the message and do nothing else; do not work around it. Report WARN lines to me; do not try to fix them.
+   If it prints STOP, show me the message and do nothing else; do not work around it, and add --force only if I tell you to. Report WARN lines to me; do not try to fix them.
 
 7. TAILOR. Only if I confirmed a project summary in step 4.
-   a. Read every installed skill, command and agent under .claude/ (except graphify's) and my summary. In a project repo you may also skim its README, package manifests and top-level layout, read-only, never .env or other secrets.
+   a. Read every installed skill, command and agent under .claude/ (except graphify's and the project's own items listed in .claude/.vibe-setup/own) and my summary. In a project repo you may also skim its README, package manifests and top-level layout, read-only, never .env or other secrets.
    b. Propose a table: item | keep, tweak or remove | one-line reason. Default to keep. Make the smallest edit that fixes a real mismatch with my product, for example: swap generic tooling, framework or deploy assumptions for mine; add the product's real constraints (latency, compliance, data handling) to the checklists; drop guidance that does not apply (frontend rules for a backend-only product); align commit and PR steps with my workflow.
-   c. Never, unless I explicitly ask and say why: remove or weaken security, testing, review or verification gates; rename a skill or change its frontmatter name or description triggers; widen an agent's tool access; add network access, new sources, or anything about secrets; edit graphify's skill; remove the LICENSE file or the attribution from a third-party skill (Trail of Bits copies stay under CC-BY-SA-4.0; Ponytail, Agent Skills, wshobson, ECC, Cloudflare, Hermes Agent and Matt Pocock copies under MIT; Anthropic copies under Apache-2.0); touch anything outside .claude/skills, .claude/commands and .claude/agents.
+   c. Never, unless I explicitly ask and say why: remove or weaken security, testing, review or verification gates; rename a skill or change its frontmatter name or description triggers; widen an agent's tool access; add network access, new sources, or anything about secrets; edit graphify's skill; touch the project's own items listed in .claude/.vibe-setup/own; remove the LICENSE file or the attribution from a third-party skill (Trail of Bits copies stay under CC-BY-SA-4.0; Ponytail, Agent Skills, wshobson, ECC, Cloudflare, Hermes Agent and Matt Pocock copies under MIT; Anthropic copies under Apache-2.0); touch anything outside .claude/skills, .claude/commands and .claude/agents.
    d. For each tweak show me the exact unified diff and wait for my approval. Apply only approved tweaks, by editing the installed copies in .claude/. Never edit the pinned upstream.
    e. Show me the full record: diff -ru .claude/.vibe-setup/pristine/skills .claude/skills, and the same for commands and agents (new files show as "Only in").
 
