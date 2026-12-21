@@ -165,11 +165,12 @@ verify before relying on one, and the user's instructions always win.
   - 2026-12-10: `unpack.py` refused README.txt in a real reel zip as "link or special file"; fixed with an `S_IFMT` check (PR #45)
 
 ### run-shellcheck-rules-by-hand-before-pushing-shell
-- When: adding or changing shell in `bootstrap.sh`, `scripts/` or `tests/` from a session without shellcheck
-- Do: avoid the patterns shellcheck warns on (parsing `ls`, unquoted expansions) and expect CI's lint job to be the first real check
-- Why: CI runs `shellcheck -S warning` and pyflakes, which are not installed in the session, so a lint failure shows up only after the push
+- When: adding or changing shell or Python in `bootstrap.sh`, `scripts/`, `skills/` or `tests/` from a session without shellcheck or pyflakes
+- Do: run CI's pinned pyflakes from a scratch venv (`python3 -m venv <scratch>/lintenv`, then `pip install pyflakes==4.1.0`) on the files CI lints; for shell, avoid the patterns shellcheck warns on (parsing `ls`, unquoted expansions)
+- Why: CI's lint job runs `shellcheck -S warning` and pyflakes, which are not installed in the session, so a lint failure otherwise shows up only after the push
 - Scope: project
-- Status: candidate
-- Seen: 1, last 2026-12-10
+- Status: confirmed
+- Seen: 2, last 2026-12-19
 - Evidence:
   - 2026-12-10: `ls | xargs` in `tests/test_reel.sh` failed CI lint with SC2011; replaced with `find -printf` (PR #45)
+  - 2026-12-19: an unused import in `scripts/preflight.py` failed CI's pyflakes; pyflakes 4.1.0 from a scratch venv showed the same error before the fix and none after (PR #51)
