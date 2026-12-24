@@ -74,20 +74,22 @@ check "the snapshot still has the removed skill" test -d "$C/.vibe-setup/pristin
 echo "== re-running and re-saving"
 capture bash "$R/bootstrap.sh" --scope project --profile acme
 expect_rc "second replay exits 0" 0
-one_block() {   # description: exactly one acme block, its text once, above graphify's section
+one_block() {   # description: exactly one acme block, its text once, above graphify's pointer when there is one
   local f="$C/CLAUDE.md" b e g
   b="$(grep -n 'vibe-setup:begin:profile:acme' "$f" | cut -d: -f1)"; e="$(grep -c 'vibe-setup:end:profile:acme' "$f")"
   g="$(grep -n '^# graphify$' "$f" | cut -d: -f1)"
   if [ "$(printf '%s\n' "$b" | grep -c .)" -eq 1 ] && [ "$e" -eq 1 ] && [ "$(grep -c 'Trading operations' "$f")" -eq 1 ] \
-     && [ -n "$g" ] && [ "$b" -lt "$g" ]; then ok "$1"; else bad "$1"; sed 's/^/    /' "$f"; fi
+     && { [ -z "$g" ] || [ "$b" -lt "$g" ]; } && [ "$(printf '%s\n' "$g" | grep -c .)" -le 1 ]; then ok "$1"
+  else bad "$1"; sed 's/^/    /' "$f"; fi
 }
-one_block "still one PROJECT.md block, with one end marker, above graphify's section"
-echo "== a block below graphify's section (older runs) is moved, not duplicated"
-{ sed -n '/^# graphify$/,$p' "$C/CLAUDE.md"; echo; sed -n '/vibe-setup:begin:profile:acme/,/vibe-setup:end:profile:acme/p' "$C/CLAUDE.md"; } > "$W/old-layout.md"
+one_block "still one PROJECT.md block, with one end marker"
+echo "== a block below graphify's pointer (older runs) is moved, not duplicated"
+{ printf '# graphify\n- pointer from an earlier install\n\n'; sed -n '/vibe-setup:begin:profile:acme/,/vibe-setup:end:profile:acme/p' "$C/CLAUDE.md"; } > "$W/old-layout.md"
 mv "$W/old-layout.md" "$C/CLAUDE.md"
 capture bash "$R/bootstrap.sh" --scope project --profile acme
 expect_rc "the re-run exits 0" 0
-one_block "one PROJECT.md block, moved above graphify's section"
+one_block "one PROJECT.md block, moved above graphify's pointer"
+check "the pointer an earlier install left is kept" grep -qx '# graphify' "$C/CLAUDE.md"
 if printf '%s\n' "$OUT" | grep -q 'WARN:.*without its pair'; then bad "a lost-marker warning on a healthy file"; else ok "no lost-marker warning"; fi
 cp "$C/CLAUDE.md" "$W/claude-before.md"
 capture bash "$R/bootstrap.sh" --scope project --profile acme

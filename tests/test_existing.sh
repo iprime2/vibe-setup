@@ -158,6 +158,29 @@ d="$W/md-big"; mkdir -p "$d/.claude"; python3 -I -c "print('x' * 41000)" > "$d/C
 pre "$d/.claude" project
 expect_out "a very long instruction file is reported" "WARN: CLAUDE.md has 41001 characters"
 
+echo "== preflight: the production bar rule already in the project's own instruction files"
+case_prod() {   # name, setup (run in a fresh project), wanted PRODUCTION_RULE
+  local d="$W/pr-$1"; mkdir -p "$d/.claude"; (cd "$d" && eval "$2")
+  pre "$d/.claude" project --graphify
+  if [ "$RC" -eq 0 ] && [ "$(dec PRODUCTION_RULE)" = "$3" ]; then ok "$1: PRODUCTION_RULE=$3"; else
+    bad "$1: rc=$RC, decisions $(tr '\n' ' ' < "$W/dec")"; fi
+}
+case_prod "no rule anywhere: write the block" "printf '# Team\n' > CLAUDE.md" 1
+case_prod "the root CLAUDE.md has it (one CLAUDE.md): no second copy" "printf '# Team\n\n## Production bar\n- ship it\n' > CLAUDE.md" 0
+case_prod "any heading level and letter case counts" "printf '### PRODUCTION BAR\n' > CLAUDE.md" 0
+case_prod "inside a vibe-setup block it is not the project's own" "printf '# Team\n<!-- vibe-setup:begin:production -->\n## Production bar\n<!-- vibe-setup:end:production -->\n' > CLAUDE.md" 1
+case_prod "inside a code block it is only an example" "printf '# Team\n\x60\x60\x60\n## Production bar\n\x60\x60\x60\n' > CLAUDE.md" 1
+case_prod "AGENTS.md that Claude Code reads (imported) counts" "printf '## Production bar\n' > AGENTS.md" 0
+case_prod "AGENTS.md that Claude Code does not read does not" "printf '## Production bar\n' > AGENTS.md; printf '# Team\n' > CLAUDE.md" 1
+case_prod "CLAUDE.local.md is one person's file: it does not count" "printf '## Production bar\n' > CLAUDE.local.md" 1
+d="$W/pr-note"; mkdir -p "$d/.claude"; printf '## Production bar\n' > "$d/CLAUDE.md"
+printf '<!-- vibe-setup:begin:production -->\nx\n<!-- vibe-setup:end:production -->\n' > "$d/.claude/CLAUDE.md"
+pre "$d/.claude" project --graphify
+expect_out "the note names the file and the copy an earlier run left" "note: CLAUDE.md already holds the production bar rule; .*removes the copy an earlier run put there"
+mkdir -p "$W/pr-user/.claude"; printf '## Production bar\n' > "$W/pr-user/CLAUDE.md"
+pre "$W/pr-user/.claude" user
+if [ "$(dec PRODUCTION_RULE)" = 1 ]; then ok "at user scope the rule always goes into ~/.claude/CLAUDE.md"; else bad "user scope: $(tr '\n' ' ' < "$W/dec")"; fi
+
 echo "== preflight: a package inside a monorepo"
 M="$W/mono"; mkdir -p "$M/pkg/.claude"; git -C "$M" init -q
 printf '# Repo rules\n' > "$M/CLAUDE.md"; printf 'pkg rules\n' > "$M/pkg/AGENTS.md"
@@ -170,6 +193,9 @@ expect_out "an AGENTS.md above that the install would turn off is warned about, 
 printf '@../../AGENTS.md\n' > "$M2/pkg/.claude/CLAUDE.md"
 pre "$M2/pkg/.claude" project --graphify
 if grep -q "mono2/AGENTS.md is read by" <<<"$OUT"; then bad "still warned once imported"; else ok "once .claude/CLAUDE.md imports it, no warning"; fi
+M3="$W/mono3"; mkdir -p "$M3/pkg/.claude"; git -C "$M3" init -q; printf '# Repo\n\n## Production bar\n' > "$M3/CLAUDE.md"
+pre "$M3/pkg/.claude" project --graphify
+if [ "$(dec PRODUCTION_RULE)" = 0 ]; then ok "the rule in a CLAUDE.md above (read here too) counts"; else bad "mono3: $(tr '\n' ' ' < "$W/dec")"; fi
 
 echo "== preflight: a dry run cannot check Agent Skills' agents"
 mkdir -p "$W/e7/.claude/agents"; echo own > "$W/e7/.claude/agents/team-bot.md"
@@ -240,6 +266,7 @@ assert d['permissions']['deny'] == ['Read(.env)'] and 'echo team-hook' in cmds, 
 assert any('graphify' in c for c in cmds), cmds
 " "$C/settings.json"
 check "the root CLAUDE.md keeps its own text and gains graphify's section" bash -c "grep -q 'Use pnpm' '$P/CLAUDE.md' && grep -q '^## graphify' '$P/CLAUDE.md'"
+check "graphify's backup of the project's own settings.json (from before the merge) is kept" bash -c "grep -q 'echo team-hook' '$C/settings.json.graphify-bak' && ! grep -q graphify '$C/settings.json.graphify-bak'"
 check "AGENTS.md is left as it was" bash -c "[ \"\$(cat '$P/AGENTS.md')\" = \"\$(printf '# Agents\nRun the linter.')\" ]"
 check "nothing imports AGENTS.md (the project's CLAUDE.md does not either)" bash -c "! grep -q 'agents-md' '$C/CLAUDE.md'"
 capture bash "$REPO/bootstrap.sh" --scope project
@@ -267,6 +294,35 @@ capture bash "$R3/bootstrap.sh" --scope project --profile tiny
 expect_rc "a re-run after the project's CLAUDE.md imports AGENTS.md itself exits 0" 0
 check "the import in .claude/CLAUDE.md is dropped (no second copy)" bash -c "! grep -q 'agents-md' '$C/CLAUDE.md'"
 check "and the profile is still in AGENTS.md once" bash -c "[ \"\$(grep -c 'A small service' '$P/AGENTS.md')\" = 1 ]"
+
+echo "== install: a project that keeps one CLAUDE.md, at the root"
+P="$W/onemd"; C="$P/.claude"; mkdir -p "$P"; cd "$P" || exit 2
+printf '# Team\nUse pnpm.\n\n## Production bar\n\n- Our own wording of the bar.\n' > "$P/CLAUDE.md"
+capture bash "$REPO/bootstrap.sh" --scope project
+expect_rc "the install exits 0" 0
+check "no .claude/CLAUDE.md is created (no second production bar, no graphify pointer)" test ! -e "$C/CLAUDE.md"
+check "the root CLAUDE.md keeps its own rule and gains graphify's section" bash -c "grep -q 'Our own wording' '$P/CLAUDE.md' && grep -q '^## graphify' '$P/CLAUDE.md'"
+check "the production-readiness skill is still installed" test -f "$C/skills/production-readiness/SKILL.md"
+capture bash "$REPO/bootstrap.sh" --scope project
+expect_rc "a re-run exits 0" 0
+check "and still creates no .claude/CLAUDE.md" test ! -e "$C/CLAUDE.md"
+check "nor leaves graphify's backup of an unchanged settings.json" test ! -e "$C/settings.json.graphify-bak"
+printf '<!-- vibe-setup:begin:production -->\nold copy\n<!-- vibe-setup:end:production -->\n' > "$C/CLAUDE.md"
+capture bash "$REPO/bootstrap.sh" --scope project
+check "a copy an earlier run left is removed, and the emptied file with it" test ! -e "$C/CLAUDE.md"
+printf '# Local notes\nKeep this.\n\n<!-- vibe-setup:begin:production -->\nold copy\n<!-- vibe-setup:end:production -->\n' > "$C/CLAUDE.md"
+capture bash "$REPO/bootstrap.sh" --scope project
+check "next to the project's own text only the copy goes" bash -c "grep -q 'Keep this' '$C/CLAUDE.md' && ! grep -q 'vibe-setup:begin:production' '$C/CLAUDE.md'"
+check "and a .claude/CLAUDE.md without graphify's pointer does not get it back" bash -c "! grep -q '^# graphify' '$C/CLAUDE.md'"
+
+echo "== install: graphify's pointer in .claude/CLAUDE.md"
+P="$W/fresh"; C="$P/.claude"; mkdir -p "$P"; cd "$P" || exit 2
+capture bash "$REPO/bootstrap.sh" --scope project
+expect_rc "a first install into an empty project exits 0" 0
+check "its .claude/CLAUDE.md has the production bar and no pointer (graphify's rules are in CLAUDE.md)" bash -c "grep -q 'vibe-setup:begin:production' '$C/CLAUDE.md' && ! grep -q '^# graphify' '$C/CLAUDE.md' && grep -q '^## graphify' '$P/CLAUDE.md'"
+printf '\n# graphify\n- pointer from an earlier install\n' >> "$C/CLAUDE.md"
+capture bash "$REPO/bootstrap.sh" --scope project
+check "a pointer an earlier install left is kept as it was" bash -c "[ \"\$(grep -c '^# graphify' '$C/CLAUDE.md')\" = 1 ] && grep -q 'vibe-setup:begin:production' '$C/CLAUDE.md'"
 
 echo "== install: a symlinked .claude/CLAUDE.md stops before anything is installed"
 P="$W/linked"; mkdir -p "$P/.claude"; printf '# Team\n' > "$P/CLAUDE.md"; ln -s ../CLAUDE.md "$P/.claude/CLAUDE.md"; cd "$P" || exit 2

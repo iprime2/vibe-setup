@@ -373,6 +373,7 @@ elif [ "$pf_rc" != 0 ]; then
 fi
 AGENTS_IMPORT="$(sed -n 's/^AGENTS_IMPORT=\([01]\)$/\1/p' "$tmp/decisions")"
 AGENTS_READ="$(sed -n 's/^AGENTS_READ=\([01]\)$/\1/p' "$tmp/decisions")"
+PRODUCTION_RULE="$(sed -n 's/^PRODUCTION_RULE=\([01]\)$/\1/p' "$tmp/decisions")"
 # Record what this run is about to install before copying anything, so a retry after a failed first install
 # still knows those items are vibe-setup's (the list is pruned to what exists at the end of the run).
 if [ "$DRY" != 1 ]; then
@@ -399,9 +400,31 @@ else
   # graphify rewrites its CLAUDE.md section down to the next "# " heading, which cut off a vibe-setup begin
   # marker sitting below it (older runs put blocks there); move this repo's blocks above it first.
   if [ -f "$CLAUDE_DIR/CLAUDE.md" ]; then run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md" ${FOLLOW:+"--follow-links"}; fi
-  if [ "$SCOPE" = project ]; then run graphify install --project; else run graphify install; fi
+  bak="$CLAUDE_DIR/settings.json.graphify-bak" had_bak=0
+  if [ -e "$bak" ] || [ -L "$bak" ]; then had_bak=1; fi
+  if [ "$SCOPE" = project ]; then
+    # At project scope graphify writes its rules into the root CLAUDE.md and also adds a short "# graphify" pointer
+    # to .claude/CLAUDE.md (creating that file), which repeats the skill's own trigger. Keep the pointer only where
+    # an earlier install already had it, so a project that removed it or keeps one CLAUDE.md does not get it back.
+    dot="$CLAUDE_DIR/CLAUDE.md" pointer=keep
+    if [ -f "$dot" ] && grep -q '^[[:space:]]*# graphify[[:space:]]*$' "$dot"; then pointer=keep
+    elif [ -f "$dot" ]; then pointer=restore; cp "$dot" "$tmp/dot-claude.md"
+    else pointer=absent; fi
+    run graphify install --project
+    if [ "$DRY" != 1 ] && [ "$pointer" != keep ] && [ -f "$PWD/CLAUDE.md" ] && grep -q '^## graphify[[:space:]]*$' "$PWD/CLAUDE.md"; then
+      echo "graphify: its '# graphify' pointer is left out of $dot (CLAUDE.md has graphify's section; the skill has its own trigger)"
+      if [ "$pointer" = absent ]; then run rm -f "$dot"; else run cp "$tmp/dot-claude.md" "$dot"; fi
+    fi
+  else
+    run graphify install
+  fi
   if [ "$DRY" != 1 ] && [ -f "$CLAUDE_DIR/settings.json" ]; then
     run python3 -I "$HERE/scripts/failopen_hooks.py" "$CLAUDE_DIR/settings.json"
+    # graphify backs up settings.json before merging its hooks. A backup this run made that is the same as the
+    # result (a re-run: the hooks were already there) records nothing; one of a project's own settings is kept.
+    if [ "$had_bak" = 0 ] && [ -f "$bak" ] && [ ! -L "$bak" ] && cmp -s "$bak" "$CLAUDE_DIR/settings.json"; then
+      run rm -f "$bak"
+    fi
   fi
 fi
 
@@ -442,6 +465,13 @@ if has "$EXCLUDE" production-rule; then
   if [ -f "$CLAUDE_DIR/CLAUDE.md" ] && grep -q '<!-- vibe-setup:begin:production -->' "$CLAUDE_DIR/CLAUDE.md"; then
     echo "WARN: $CLAUDE_DIR/CLAUDE.md still has the production block from an earlier install; it is not removed (delete it, markers included, by hand)"
   fi
+elif [ "$PRODUCTION_RULE" = 0 ]; then
+  # The project's own CLAUDE.md (or AGENTS.md, or a CLAUDE.md above) already holds the rule (preflight.py decides).
+  echo "production bar: the skill only; the project's own instruction file already holds the rule"
+  if [ -f "$CLAUDE_DIR/CLAUDE.md" ] && grep -q '<!-- vibe-setup:begin:production -->' "$CLAUDE_DIR/CLAUDE.md"; then
+    run python3 -I "$HERE/scripts/append_block.py" --remove production "$CLAUDE_DIR/CLAUDE.md" ${FOLLOW:+"--follow-links"}
+    PRODUCTION_REMOVED=1
+  fi
 else
   run python3 -I "$HERE/scripts/append_block.py" "$CLAUDE_DIR/CLAUDE.md" "$HERE/rules/production.md" production ${FOLLOW:+"--follow-links"}
 fi
@@ -457,6 +487,12 @@ if [ "$SCOPE" = project ]; then
     echo "== AGENTS.md import: no longer needed (AGENTS.md is gone, or the project's CLAUDE.md imports it)"
     run python3 -I "$HERE/scripts/append_block.py" --remove agents-md "$CLAUDE_DIR/CLAUDE.md" ${FOLLOW:+"--follow-links"}
   fi
+fi
+# A .claude/CLAUDE.md that held only the duplicate production block is removed, not left empty (an empty one still
+# counts as a CLAUDE.md, and Claude Code then stops reading AGENTS.md on its own).
+if [ "${PRODUCTION_REMOVED:-0}" = 1 ] && [ "$DRY" != 1 ] && [ -f "$CLAUDE_DIR/CLAUDE.md" ] \
+  && ! grep -q '[^[:space:]]' "$CLAUDE_DIR/CLAUDE.md"; then
+  run rm -f "$CLAUDE_DIR/CLAUDE.md"
 fi
 
 # skill-scout is installed by default: a read-only search of the skills.sh directory that proposes pinning a skill
