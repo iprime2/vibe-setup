@@ -433,7 +433,9 @@ before relying on it, and a newer correction wins; a saved handoff is never edit
   on that machine. Graphify gets its skill and a `CLAUDE.md` section here, but no hooks.
 - **project**: everything goes to `./.claude` of the working directory, plus `./.claude/CLAUDE.md`, with
   graphify's hooks. graphify also adds a `## graphify` section to the root `./CLAUDE.md`, creating that file if
-  there is none; vibe-setup itself writes only `./.claude/CLAUDE.md` (and `./AGENTS.md` for a profile). Commit `.claude/` when agents work in ephemeral cloud containers, so every session gets
+  there is none; vibe-setup itself writes only `./.claude/CLAUDE.md` (and `./AGENTS.md` for a profile). graphify's
+  short `# graphify` pointer in `.claude/CLAUDE.md` repeats its skill's own trigger, so it is kept only where an
+  earlier install already had it. Commit `.claude/` when agents work in ephemeral cloud containers, so every session gets
 the same toolkit (start those sessions with `session-start.sh`); otherwise keep it untracked.
 
 Project scope also keeps a pristine copy of what it installed in `.claude/.vibe-setup/pristine/`, so any
@@ -488,7 +490,8 @@ with its own message, never mistaken for a `STOP`.
   its section through the link.
 - **`settings.json`.** graphify merges its hooks into it and keeps every other key, but gives up on a file it
   cannot read as JSON, or whose `hooks` or `PreToolUse` has the wrong shape: `STOP`, which `--force` does not
-  override. Fix the file first.
+  override. Fix the file first. graphify's backup of it (`settings.json.graphify-bak`) is kept when it holds the
+  project's settings from before the merge, and removed when it is the same as the result (a re-run).
 - **Instruction files.** Each of `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md` is listed with
   its size (`WARN` above 40,000 characters, where Claude Code warns too). vibe-setup blocks copied into the root
   `CLAUDE.md` are reported, because they would load twice.
@@ -504,6 +507,12 @@ with its own message, never mistaken for a `STOP`.
 - **A profile's `PROJECT.md`** goes into `AGENTS.md` only when Claude Code reads `AGENTS.md` there (through the
   import or the project's own), so it loads once; otherwise into both files, as before. A symlinked `AGENTS.md` is
   never written: the profile goes into `.claude/CLAUDE.md` only, with a `WARN`.
+- **A project that keeps one `CLAUDE.md`.** When the project's own instruction files already hold the production
+  bar rule (a `Production bar` heading outside vibe-setup's blocks and code blocks, in the root `CLAUDE.md`, a
+  `CLAUDE.md` above it, or an `AGENTS.md` that Claude Code reads), the run installs the `production-readiness`
+  skill and writes no second copy of the rule into `.claude/CLAUDE.md`. A copy an earlier run put there is removed,
+  and so is a `.claude/CLAUDE.md` that held nothing else. With graphify's pointer kept out too (see Scopes), a
+  refresh does not bring back a `.claude/CLAUDE.md` the project folded into its root `CLAUDE.md`.
 
 Contradictions between the project's own instructions and the rules vibe-setup adds (the production bar, pack
 rules, `--with-rules`, a profile) are not checked by a script: Claude Code may follow either one. The setup prompt
@@ -537,8 +546,8 @@ is public, and anything committed stays readable in its git history.
 
 ## Tested (2026-10-26, Linux container, throwaway HOME)
 
-Every check in the bullets before "Fresh cloud sessions" is scripted in `tests/` (`bash tests/run.sh`, 632 checks
-on 2026-12-19; CI runs it on every pull request). They never touch the real `~/.claude` or uv tools. The
+Every check in the bullets before "Fresh cloud sessions" is scripted in `tests/` (`bash tests/run.sh`, 658 checks
+on 2026-12-21; CI runs it on every pull request). They never touch the real `~/.claude` or uv tools. The
 cloud-session results are manual.
 
 - Dry run (graphify's dependencies date-pinned with `--exclude-newer`); full install; re-run (no duplicates);
@@ -586,10 +595,17 @@ cloud-session results are manual.
   them byte for byte; a re-run, `session-start.sh` and `profile_save.sh` see no tailoring. A project with only
   `AGENTS.md` keeps it read through the import, with a profile in `AGENTS.md` once; the import is dropped once the
   project's `CLAUDE.md` imports it. A symlinked `.claude/CLAUDE.md` stops the install with nothing installed.
+  The preflight finds the production bar rule already in the project's own files in eight layouts (any heading
+  level; not inside vibe-setup's blocks or a code block; `AGENTS.md` only when Claude Code reads it; not
+  `CLAUDE.local.md`; a `CLAUDE.md` above in a monorepo; never at user scope). A project that keeps one root
+  `CLAUDE.md` gets no `.claude/CLAUDE.md` on install or re-run; a copy of the rule an earlier run left there is
+  removed (with the file, when nothing else is in it). graphify's pointer stays out of a new or pointer-less
+  `.claude/CLAUDE.md` and is kept where an earlier install left it. graphify's backup of `settings.json` is kept
+  on a first install into the project's own settings and removed on a re-run, where it is the same as the result.
 
 - Profiles: tweak, remove and add files in a project install, capture with `profile_save.sh`, replay in a fresh
-  project (all changes present, `PROJECT.md` block once), re-run (one block, above graphify's section; a block
-  an older run left below that section is moved, not copied; a begin marker already lost is reported),
+  project (all changes present, `PROJECT.md` block once), re-run (one block; a block an older run left below
+  graphify's pointer is moved above it, not copied, and the pointer is kept; a begin marker already lost is reported),
   re-save and compare (identical), pin-drift warning, "nothing to save", and nine hostile profiles (settings
   override, `../` and absolute removals, non-skill removal, symlink, removal of a whole folder (two forms),
   removal or override of graphify's skill) all refused with nothing installed. `AGENTS.md` carries the

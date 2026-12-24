@@ -18,8 +18,9 @@ user's own, at user scope), and so is everything listed in .vibe-setup/own. Prin
   note: what was found: the project's own items that are kept, the instruction files (CLAUDE.md, AGENTS.md,
         CLAUDE.local.md) and what this run adds to them.
 --own-out gets the project's own items (one per line); --decisions-out gets AGENTS_IMPORT=0|1 (import AGENTS.md
-from .claude/CLAUDE.md so Claude Code keeps reading it) and AGENTS_READ=0|1 (Claude Code reads AGENTS.md after the
-install). Exit 1 when there is a STOP line, 0 otherwise, and 2 when the check itself fails.
+from .claude/CLAUDE.md so Claude Code keeps reading it), AGENTS_READ=0|1 (Claude Code reads AGENTS.md after the
+install) and PRODUCTION_RULE=0|1 (0: the project's own instruction files already hold the production bar rule, so
+.claude/CLAUDE.md does not get a second copy). Exit 1 when there is a STOP line, 0 otherwise, and 2 when the check itself fails.
 
 Claude Code reads CLAUDE.md files from the working directory and every folder above it, so at project scope the
 folders up to the git repository's root are checked too (a package inside a monorepo).
@@ -38,6 +39,7 @@ VS_MARKER = re.compile(r"<!-- vibe-setup:(?:begin|end)(?::\S+)? -->")
 IMPORT = re.compile(r"(?:^|(?<=\s))@(\S+)", re.M)
 FENCE = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1[^\n]*$", re.M | re.S)
 CODE_SPAN = re.compile(r"`[^`\n]*`")
+PRODUCTION_HEADING = re.compile(r"^[ \t]*#{1,6}[ \t]+production bar\b", re.M | re.I)
 
 if sys.version_info < (3, 9):
     print("preflight.py needs Python 3.9 or newer", file=sys.stderr)
@@ -196,6 +198,7 @@ def main():
 
     # --- Instruction files (project scope) ------------------------------------------------------------------------
     agents_import = agents_read = 0
+    production_rule = 1
     if a.scope == "project":
         root, dot, local, agents = (project / "CLAUDE.md", claude / "CLAUDE.md", project / "CLAUDE.local.md",
                                     project / "AGENTS.md")
@@ -298,6 +301,18 @@ def main():
                          "install creates .claude/CLAUDE.md, so sessions started here stop reading it. To keep it, add the "
                          f"line @{os.path.relpath(f, claude)} to .claude/CLAUDE.md, outside the vibe-setup blocks")
 
+        # The production bar rule moved into the project's own instruction files (a project that keeps one CLAUDE.md):
+        # do not write a second copy into .claude/CLAUDE.md. Only files Claude Code reads count.
+        sources = [root] + above_md + ([agents] if agents_read else [])
+        has_rule = [f for f in sources if f.exists()
+                    and PRODUCTION_HEADING.search(FENCE.sub("", VS_BLOCK.sub("", read(f))))]
+        if has_rule:
+            production_rule = 0
+            notes.append(f"{shown(has_rule[0])} already holds the production bar rule; this run installs the "
+                         "production-readiness skill and adds no copy of the rule to .claude/CLAUDE.md"
+                         + (" (and removes the copy an earlier run put there)"
+                            if "<!-- vibe-setup:begin:production -->" in read(dot) else ""))
+
         user_claude = pathlib.Path.home() / ".claude"
         if (user_claude / ".vibe-setup/installed").is_file() or (user_claude / "skills/ponytail/SKILL.md").is_file():
             notes.append("vibe-setup is also installed at user scope (~/.claude); Claude Code sees both copies of the "
@@ -316,8 +331,8 @@ def main():
     if a.own_out:
         pathlib.Path(a.own_out).write_text("".join(f"{i}\n" for i in keep), encoding="utf-8")
     if a.decisions_out:
-        pathlib.Path(a.decisions_out).write_text(f"AGENTS_IMPORT={agents_import}\nAGENTS_READ={agents_read}\n",
-                                                 encoding="utf-8")
+        pathlib.Path(a.decisions_out).write_text(f"AGENTS_IMPORT={agents_import}\nAGENTS_READ={agents_read}\n"
+                                                 f"PRODUCTION_RULE={production_rule}\n", encoding="utf-8")
     sys.exit(1 if stops else 0)
 
 
